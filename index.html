@@ -8,15 +8,21 @@
   <meta name="theme-color" content="#F8FAFC" />
   <link rel="manifest" href="./manifest.json" />
   <title>CoinList</title>
+  <script>
+    window.onerror = function(msg, url, line) {
+      var box = document.getElementById('err-banner');
+      if (box) {
+        box.style.display = 'block';
+        box.innerHTML += '<div><b>Error:</b> ' + msg + ' (' + (url || '').split('/').pop() + ':' + line + ')</div>';
+      }
+    };
+  </script>
   <script src="https://tailwindcss.com"></script>
   <script src="https://unpkg.com"></script>
   <script src="https://unpkg.com"></script>
   <script src="https://unpkg.com"></script>
   <style>
-    :root {
-      --coin-well: #2C313A;
-      --app-bg: #F8FAFC;
-    }
+    :root { --coin-well: #2C313A; --app-bg: #F8FAFC; }
     body {
       background-color: var(--app-bg);
       color: #0F172A;
@@ -24,20 +30,17 @@
       padding-top: env(safe-area-inset-top);
       padding-bottom: calc(env(safe-area-inset-bottom) + 74px);
       -webkit-tap-highlight-color: transparent;
+      margin: 0;
     }
-    .coin-well {
-      background-color: #2C313A;
-    }
-    .coin-circle {
-      border-radius: 9999px;
-      object-fit: cover;
-    }
+    .coin-well { background-color: #2C313A; }
+    .coin-circle { border-radius: 9999px; object-fit: cover; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
   </style>
 </head>
 <body class="min-h-screen select-none antialiased">
-  <!-- Persistent Header (iPhone 16e 390pt width container) -->
+  <div id="err-banner" style="display:none;background:#fee2e2;color:#991b1b;padding:10px;font-size:12px;"></div>
+
   <header class="sticky top-0 z-30 bg-[#F8FAFC]/95 backdrop-blur border-b border-slate-200/80 px-4 py-2.5">
     <div class="max-w-[390px] mx-auto flex items-center justify-between">
       <div id="header-left" class="flex items-center gap-2">
@@ -63,7 +66,6 @@
 
   <main id="app" class="max-w-[390px] mx-auto px-3.5 pt-3"></main>
 
-  <!-- Bottom 4-Tab Navigation Bar -->
   <nav class="fixed bottom-0 inset-x-0 bg-white/95 backdrop-blur border-t border-slate-200 z-30" style="padding-bottom: env(safe-area-inset-bottom);">
     <div class="max-w-[390px] mx-auto grid grid-cols-4 text-[11px] font-medium">
       <button onclick="navigateTop('add')" id="nav-add" class="py-2 flex flex-col items-center gap-0.5 text-slate-900 font-semibold">
@@ -85,20 +87,10 @@
     </div>
   </nav>
 
-  <!-- Cropper / Lightbox / Settings Modals -->
   <div id="cropper-modal" class="fixed inset-0 bg-black/95 z-50 hidden flex flex-col"></div>
   <div id="lightbox-modal" class="fixed inset-0 bg-[#1E2229] z-50 hidden flex flex-col"></div>
   <div id="settings-modal" class="fixed inset-0 bg-[#F8FAFC] z-40 hidden overflow-y-auto"></div>
-
-  <!-- Toast Banner -->
   <div id="toast" class="fixed top-14 inset-x-4 max-w-[360px] mx-auto bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg z-50 hidden"></div>
-  <script>
-    window.onerror = function(msg, url, line) {
-      document.getElementById('app').innerHTML =
-        '<div style="background:#fee2e2;color:#991b1b;padding:12px;border-radius:12px;font-size:12px;margin-top:12px;">' +
-        '<b>Error:</b> ' + msg + '<br><b>File:</b> ' + url + ' (Line ' + line + ')</div>';
-    };
-  </script>
 
   <script src="./db.js"></script>
   <script src="./cropper.js"></script>
@@ -107,7 +99,9 @@
   <script src="./app.js"></script>
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.getRegistrations().then(function(regs) {
+        for (var i = 0; i < regs.length; i++) regs[i].unregister();
+      });
     }
   </script>
 </body>
