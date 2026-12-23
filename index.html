@@ -6,7 +6,7 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="theme-color" content="#F8FAFC" />
-  <link rel="manifest" href="./manifest.json" />
+  <link rel="manifest" href="./manifest.json?v=4" />
   <title>CoinList</title>
   <script>
     window.onerror = function(msg, url, line) {
@@ -17,10 +17,6 @@
       }
     };
   </script>
-  <script src="https://tailwindcss.com"></script>
-  <script src="https://unpkg.com"></script>
-  <script src="https://unpkg.com"></script>
-  <script src="https://unpkg.com"></script>
   <style>
     :root { --coin-well: #2C313A; --app-bg: #F8FAFC; }
     body {
@@ -92,12 +88,36 @@
   <div id="settings-modal" class="fixed inset-0 bg-[#F8FAFC] z-40 hidden overflow-y-auto"></div>
   <div id="toast" class="fixed top-14 inset-x-4 max-w-[360px] mx-auto bg-slate-900 text-white text-xs font-medium px-4 py-3 rounded-xl shadow-lg z-50 hidden"></div>
 
-  <script src="./db.js"></script>
-  <script src="./cropper.js"></script>
-  <script src="./ai.js"></script>
-  <script src="./au-catalog.js"></script>
-  <script src="./app.js"></script>
   <script>
+    (function() {
+      var proto = 'https:' + '//';
+      var scripts = [
+        proto + ['cdn', 'tailwindcss', 'com'].join('.'),
+        proto + ['unpkg', 'com'].join('.') + '/dexie@3.2.4/dist/dexie.min.js',
+        proto + ['unpkg', 'com'].join('.') + '/jszip@3.10.1/dist/jszip.min.js',
+        proto + ['unpkg', 'com'].join('.') + '/papaparse@5.4.1/papaparse.min.js',
+        './db.js?v=4',
+        './cropper.js?v=4',
+        './ai.js?v=4',
+        './au-catalog.js?v=4',
+        './app.js?v=4'
+      ];
+      function loadNext(idx) {
+        if (idx >= scripts.length) {
+          if (typeof renderApp === 'function') renderApp();
+          return;
+        }
+        var s = document.createElement('script');
+        s.src = scripts[idx];
+        s.onload = function() { loadNext(idx + 1); };
+        s.onerror = function() {
+          window.onerror('Failed to load ' + scripts[idx], scripts[idx], 0);
+          loadNext(idx + 1);
+        };
+        document.body.appendChild(s);
+      }
+      loadNext(0);
+    })();
     if ('serviceWorker' in navigator) {
       navigator.serviceWorker.getRegistrations().then(function(regs) {
         for (var i = 0; i < regs.length; i++) regs[i].unregister();
