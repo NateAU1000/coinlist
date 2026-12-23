@@ -1437,8 +1437,16 @@ async function getLiveAuChecklist() {
       const all = await db.auChecklist.toArray();
       for (const e of all) {
         const y = parseInt(e.year, 10) || 0;
-        if (y > 0 && y < 1966 && e.system !== 'PreDecimal') {
-          await db.auChecklist.put({ ...e, system: 'PreDecimal' });
+        const fixedSys = (y > 0 && y < 1966) ? 'PreDecimal' : e.system;
+        const catEntry = typeof AU_CATALOG_MAP !== 'undefined' ? AU_CATALOG_MAP[e.key] : null;
+        const needsImgSync = catEntry && (!e.image || e.image.startsWith('data:image/svg+xml')) && !catEntry.image.startsWith('data:image/svg+xml');
+        if (fixedSys !== e.system || needsImgSync) {
+          await db.auChecklist.put({
+            ...e,
+            system: fixedSys,
+            image: needsImgSync ? catEntry.image : e.image,
+            fallbackImage: catEntry ? catEntry.fallbackImage : e.fallbackImage
+          });
         }
       }
     }
