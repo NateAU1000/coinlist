@@ -223,3 +223,4 @@ function buildStarterAuCatalogArray() {
 
 const AU_CATALOG = buildStarterAuCatalogArray();
 const AU_CATALOG_MAP = Object.fromEntries(AU_CATALOG.map((e) => [e.key, e]));
+
