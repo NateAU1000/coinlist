@@ -29,13 +29,13 @@ function getStandardCoinAssetPath(denomination, year) {
   const d = String(denomination || '').toLowerCase();
   const y = parseInt(year, 10) || 0;
   if (d === '1c') return './images/std-1c.png';
-  if (d === '2c') return './images/std-2c.png';
-  if (d === '5c') return './images/std-5c.png';
-  if (d === '10c') return './images/std-10c.png';
-  if (d === '20c') return './images/std-20c.png';
-  if (d === '50c') return y === 1966 ? './images/round-50c.png' : './images/std-50c.png';
-  if (d === '$1') return './images/std-1d.png';
-  if (d === '$2') return './images/std-2d.png';
+  if (d === '2c') return './images/std-2c.jpg';
+  if (d === '5c') return './images/std-5c.jpg';
+  if (d === '10c') return './images/std-10c.jpg';
+  if (d === '20c') return './images/std-20c.jpg';
+  if (d === '50c') return y === 1966 ? './images/round-50c.png' : './images/std-50c.jpg';
+  if (d === '$1') return './images/std-1d.jpg';
+  if (d === '$2') return './images/std-2d.jpg';
   if (d === 'halfpenny') return y <= 1938 ? './images/std-halfpenny-early.png' : './images/std-halfpenny-late.png';
   if (d === 'penny') return y <= 1936 ? './images/std-penny-early.png' : './images/std-penny-late.png';
   if (d === 'threepence') return y <= 1936 ? './images/std-threepence-early.png' : './images/std-threepence-late.png';
@@ -45,6 +45,7 @@ function getStandardCoinAssetPath(denomination, year) {
   if (d === 'crown') return './images/std-crown.png';
   return '';
 }
+
 
 const AU_DENOMINATIONS = {
   Decimal: [
