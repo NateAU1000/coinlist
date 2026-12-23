@@ -1,8 +1,9 @@
-// app.js — CoinList Phase 1 (Part 1 of 4: DOM Helper, State, Camera & AI Scan)
+// app.js — CoinList Phase 1 (Clean 5-Block Build — Block 1 of 5)
 
-function el(tag, attrs = {}, children = []) {
+function el(tag, attrs, children) {
   const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(attrs || {})) {
+  const safeAttrs = attrs || {};
+  for (const [k, v] of Object.entries(safeAttrs)) {
     if (v === null || v === undefined || v === false) continue;
     if (k === 'className') node.className = v;
     else if (k === 'text') node.textContent = v;
@@ -17,7 +18,7 @@ function el(tag, attrs = {}, children = []) {
       node.setAttribute(k, String(v));
     }
   }
-  const list = Array.isArray(children) ? children : [children];
+  const list = Array.isArray(children) ? children : (children ? [children] : []);
   for (const child of list) {
     if (child === null || child === undefined || child === false) continue;
     if (typeof child === 'string' || typeof child === 'number') {
@@ -44,7 +45,6 @@ const APP_STATE = {
   torchOn: false,
   zoomLevel: 1.0,
   zoomCaps: { min: 1, max: 3 },
-
   colSearch: '',
   colShowPhotos: true,
   colSort: 'newest',
@@ -58,13 +58,11 @@ const APP_STATE = {
     batchId: ''
   },
   colFilterDrawerOpen: false,
-
   auSystem: 'Decimal',
   auGroupMode: 'denomination',
   auStatusFilter: 'all',
   auSort: 'default',
   auSearch: '',
-
   statsFilters: {
     status: 'unsold',
     countries: [],
@@ -120,7 +118,6 @@ async function updateHeaderStatus() {
       isOnline ? ' Online' : ' Offline'
     );
   }
-
   const syncPill = document.getElementById('sync-pill');
   if (syncPill) {
     const state = await getSetting('syncState', { mode: 'off' });
@@ -154,6 +151,9 @@ function popView() {
     requestAnimationFrame(() => window.scrollTo(0, targetScroll));
   });
 }
+// ============================================================================
+// BLOCK 2 OF 5: Header Chrome, Camera Controls, AI Scan Builder & Add/Scan View
+// ============================================================================
 
 function renderHeaderChrome() {
   const left = document.getElementById('header-left');
@@ -171,7 +171,6 @@ function renderHeaderChrome() {
       el('span', { className: 'font-bold text-lg tracking-tight text-slate-900', text: 'CoinList' })
     );
   }
-
   ['add', 'collection', 'checklist', 'stats'].forEach((t) => {
     const btn = document.getElementById('nav-' + t);
     if (!btn) return;
@@ -287,94 +286,100 @@ function getSelectedSlotImage() {
 
 async function editActiveSlotCrop() {
   const img = getSelectedSlotImage();
-if (!img) return showToast('Capture or import a photo into this slot first.');
-const shape = APP_STATE.subjectType === 'coin' ? 'coin' : 'rect';
-const tier = APP_STATE.subjectType === 'coin' ? 'coin' : 'banknote_or_set';
-const updated = await openInteractiveCropper(img, shape, tier);
-if (!updated) return;
-if (APP_STATE.activeSlot === 'front') APP_STATE.currentCapture.front = updated;
-else if (APP_STATE.activeSlot === 'back') APP_STATE.currentCapture.back = updated;
-else if (APP_STATE.activeSlot.startsWith('extra_')) {
-const idx = Number(APP_STATE.activeSlot.split('_')[1]);
-APP_STATE.currentCapture.extras[idx] = updated;
+  if (!img) return showToast('Capture or import a photo into this slot first.');
+  const shape = APP_STATE.subjectType === 'coin' ? 'coin' : 'rect';
+  const tier = APP_STATE.subjectType === 'coin' ? 'coin' : 'banknote_or_set';
+  const updated = await openInteractiveCropper(img, shape, tier);
+  if (!updated) return;
+  if (APP_STATE.activeSlot === 'front') APP_STATE.currentCapture.front = updated;
+  else if (APP_STATE.activeSlot === 'back') APP_STATE.currentCapture.back = updated;
+  else if (APP_STATE.activeSlot.startsWith('extra_')) {
+    const idx = Number(APP_STATE.activeSlot.split('_')[1]);
+    APP_STATE.currentCapture.extras[idx] = updated;
+  }
+  renderApp();
 }
-renderApp();
-}
+// ============================================================================
+// BLOCK 3 OF 5: buildItemFromAiScan & renderAddScanView
+// ============================================================================
+
 async function buildItemFromAiScan(capture, subjectType, batchId = '') {
-const ai = await aiIdentifyItem({
-frontImage: capture.front,
-backImage: capture.back,
-extraImages: capture.extras,
-subjectType
-});
-const shape = ai.category === 'coin' || ai.category === 'trade_coin' ? 'coin' : 'rect';
-const tier = shape === 'coin' ? 'coin' : 'banknote_or_set';
-const rotatedFront = capture.front ? await rotateImageDataUrl(capture.front, ai.frontRotationDeg || 0, shape, tier) : '';
-const rotatedBack = capture.back ? await rotateImageDataUrl(capture.back, ai.backRotationDeg || 0, shape, tier) : '';
-const processedExtras = [];
-for (let i = 0; i < (capture.extras || []).length; i++) {
-const rawEx = capture.extras[i];
-if (!rawEx) continue;
-const exType = (ai.extraImageTypes && ai.extraImageTypes[i]) || 'coin_closeup';
-const exTier = exType === 'packaging' ? 'packaging' : exType === 'banknote_or_set' ? 'banknote_or_set' : 'coin';
-processedExtras.push(await autoCropDataUrl(rawEx, 'rect', exTier));
+  const ai = await aiIdentifyItem({
+    frontImage: capture.front,
+    backImage: capture.back,
+    extraImages: capture.extras,
+    subjectType
+  });
+
+  const shape = ai.category === 'coin' || ai.category === 'trade_coin' ? 'coin' : 'rect';
+  const tier = shape === 'coin' ? 'coin' : 'banknote_or_set';
+
+  const rotatedFront = capture.front ? await rotateImageDataUrl(capture.front, ai.frontRotationDeg || 0, shape, tier) : '';
+  const rotatedBack = capture.back ? await rotateImageDataUrl(capture.back, ai.backRotationDeg || 0, shape, tier) : '';
+
+  const processedExtras = [];
+  for (let i = 0; i < (capture.extras || []).length; i++) {
+    const rawEx = capture.extras[i];
+    if (!rawEx) continue;
+    const exType = (ai.extraImageTypes && ai.extraImageTypes[i]) || 'coin_closeup';
+    const exTier = exType === 'packaging' ? 'packaging' : exType === 'banknote_or_set' ? 'banknote_or_set' : 'coin';
+    processedExtras.push(await autoCropDataUrl(rawEx, 'rect', exTier));
+  }
+
+  if (ai.checklistKey && (ai.country || '').toLowerCase() === 'australia' && db.auChecklist) {
+    const exists = await db.auChecklist.get(ai.checklistKey);
+    if (!exists) {
+      await db.auChecklist.put({
+        key: ai.checklistKey,
+        system: /halfpenny|penny|threepence|sixpence|shilling|florin|crown/i.test(ai.denomination) ? 'PreDecimal' : 'Decimal',
+        denomination: ai.denomination,
+        year: String(ai.year || ''),
+        mintmark: ai.mintmark || 'None',
+        label: ai.title,
+        shortLabel: ai.title,
+        entryType: ai.isCommemorative ? 'commemorative' : 'standard',
+        isDistinctDesign: Boolean(ai.isCommemorative),
+        priceAud: Number(ai.valueAud) || 2,
+        uncPriceAud: Math.round((Number(ai.valueAud) || 2) * 2.5),
+        image: rotatedFront || rotatedBack,
+        updatedAt: new Date().toISOString()
+      });
+    }
+  }
+
+  return {
+    batchId,
+    title: ai.title || 'Unidentified Item',
+    category: ai.category || (shape === 'coin' ? 'coin' : 'banknote'),
+    isCommemorative: Boolean(ai.isCommemorative),
+    country: ai.country || 'Australia',
+    denomination: ai.denomination || '',
+    year: String(ai.year || ''),
+    mintmark: ai.mintmark || 'Unknown',
+    mintmarkVerified: Boolean(ai.mintmarkVerified),
+    mintmarkGuide: ai.mintmarkGuide || null,
+    mintage: ai.mintage || '',
+    rarity: ai.rarity || 'Common',
+    grade: ai.grade || 'VF 20',
+    metal: ai.metal || '',
+    fineWeightOz: Number(ai.fineWeightOz) || 0,
+    goldBullionAud: Number(ai.goldBullionAud) || 0,
+    silverBullionAud: Number(ai.silverBullionAud) || 0,
+    bullionAud: Number(ai.bullionAud) || 0,
+    valueAud: Number(ai.valueAud) || 0,
+    checklistKey: ai.checklistKey || '',
+    subItems: ai.subItems || [],
+    pendingErrors: ai.pendingErrors || [],
+    confirmedErrors: [],
+    dismissedErrors: [],
+    specialDetails: '',
+    storageLocation: '',
+    notes: ai.notes || '',
+    frontImage: rotatedFront,
+    backImage: rotatedBack,
+    extraImages: processedExtras
+  };
 }
-if (ai.checklistKey && (ai.country || '').toLowerCase() === 'australia' && db.auChecklist) {
-const exists = await db.auChecklist.get(ai.checklistKey);
-if (!exists) {
-await db.auChecklist.put({
-key: ai.checklistKey,
-system: /halfpenny|penny|threepence|sixpence|shilling|florin|crown/i.test(ai.denomination) ? 'PreDecimal' : 'Decimal',
-denomination: ai.denomination,
-year: String(ai.year || ''),
-mintmark: ai.mintmark || 'None',
-label: ai.title,
-shortLabel: ai.title,
-entryType: ai.isCommemorative ? 'commemorative' : 'standard',
-isDistinctDesign: Boolean(ai.isCommemorative),
-priceAud: Number(ai.valueAud) || 2,
-uncPriceAud: Math.round((Number(ai.valueAud) || 2) * 2.5),
-image: rotatedFront || rotatedBack,
-updatedAt: new Date().toISOString()
-});
-}
-}
-return {
-batchId,
-title: ai.title || 'Unidentified Item',
-category: ai.category || (shape === 'coin' ? 'coin' : 'banknote'),
-isCommemorative: Boolean(ai.isCommemorative),
-country: ai.country || 'Australia',
-denomination: ai.denomination || '',
-year: String(ai.year || ''),
-mintmark: ai.mintmark || 'Unknown',
-mintmarkVerified: Boolean(ai.mintmarkVerified),
-mintmarkGuide: ai.mintmarkGuide || null,
-mintage: ai.mintage || '',
-rarity: ai.rarity || 'Common',
-grade: ai.grade || 'VF 20',
-metal: ai.metal || '',
-fineWeightOz: Number(ai.fineWeightOz) || 0,
-goldBullionAud: Number(ai.goldBullionAud) || 0,
-silverBullionAud: Number(ai.silverBullionAud) || 0,
-bullionAud: Number(ai.bullionAud) || 0,
-valueAud: Number(ai.valueAud) || 0,
-checklistKey: ai.checklistKey || '',
-subItems: ai.subItems || [],
-pendingErrors: ai.pendingErrors || [],
-confirmedErrors: [],
-dismissedErrors: [],
-specialDetails: '',
-storageLocation: '',
-notes: ai.notes || '',
-frontImage: rotatedFront,
-backImage: rotatedBack,
-extraImages: processedExtras
-};
-}
-// ============================================================================
-// PART 2 OF 4: Add / Scan View & Scan Action Handlers
-// ============================================================================
 
 function renderAddScanView() {
   const mode = APP_STATE.scanMode;
@@ -422,6 +427,9 @@ function renderAddScanView() {
       ])
     );
   }
+// ============================================================================
+// BLOCK 4 OF 5: Viewfinder, Slot Strip, Mode Verdict Cards & Scan Handlers
+// ============================================================================
 
   const focusRing = el('div', { id: 'focus-ring', className: 'hidden absolute w-11 h-11 rounded-full border-2 border-amber-400 pointer-events-none' });
   const guideBox = isCoin || isNoodling
@@ -530,6 +538,9 @@ function renderAddScanView() {
       ])
     );
   }
+// ============================================================================
+// BLOCK 5 OF 9: Verdict Cards, Camera Deck & Scan Action Handlers
+// ============================================================================
 
   if (mode === 'batch') {
     root.appendChild(
@@ -562,179 +573,186 @@ function renderAddScanView() {
         el('div', { className: 'p-3.5 flex items-center justify-between gap-3' }, [
           el('div', {}, [
             el('div', { className: 'font-bold text-sm text-slate-900', text: r.year + ' ' + APP_STATE.noodleDenom + ' • ' + r.design }),
-el('div', { className: 'text-xs text-slate-600 mt-0.5', text: r.reason }),
-el('div', { className: 'text-[11px] text-slate-500 mt-1', text: 'Est. Grade: ' + r.grade + ' • Stock Best: ' + r.bestOwnedGrade + ' • Est: ' + formatMoney(r.estimatedValueAud) })
-]),
-el('button', {
-className: 'shrink-0 bg-slate-900 text-white text-xs font-semibold px-3 py-2 rounded-xl',
-text: 'Next Coin',
-onclick: () => { APP_STATE.noodleResult = null; renderApp(); }
-})
-])
-])
-);
+            el('div', { className: 'text-xs text-slate-600 mt-0.5', text: r.reason }),
+            el('div', { className: 'text-[11px] text-slate-500 mt-1', text: 'Est. Grade: ' + r.grade + ' • Stock Best: ' + r.bestOwnedGrade + ' • Est: ' + formatMoney(r.estimatedValueAud) })
+          ]),
+          el('button', {
+            className: 'shrink-0 bg-slate-900 text-white text-xs font-semibold px-3 py-2 rounded-xl',
+            text: 'Next Coin',
+            onclick: () => { APP_STATE.noodleResult = null; renderApp(); }
+          })
+        ])
+      ])
+    );
+  }
+
+  if (mode === 'research' && APP_STATE.researchResult) {
+    const res = APP_STATE.researchResult;
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2.5' }, [
+        el('div', { className: 'flex items-start justify-between gap-2' }, [
+          el('div', {}, [
+            el('span', { className: 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200', text: 'Trade Fair Evaluation' }),
+            el('h3', { className: 'font-bold text-sm text-slate-900 mt-1', text: res.title }),
+            el('p', { className: 'text-xs text-slate-500', text: res.country + ' • ' + res.year + ' • Mintage: ' + (res.mintage || 'N/A') })
+          ]),
+          el('div', { className: 'text-right' }, [
+            el('div', { className: 'text-base font-extrabold text-slate-900', text: formatMoney(res.valueAud) }),
+            el('span', { className: 'inline-block text-[11px] font-bold px-2 py-0.5 rounded border ' + getGradeBadgeClass(res.grade), text: res.grade })
+          ])
+        ]),
+        el('div', { className: 'grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100' }, [
+          el('div', {}, ['Gold Melt: ', el('b', { text: formatMoney(res.goldBullionAud) })]),
+          el('div', {}, ['Silver Melt: ', el('b', { text: formatMoney(res.silverBullionAud) })])
+        ]),
+        el('p', { className: 'text-xs text-slate-600', text: res.notes || '' }),
+        el('div', { className: 'grid grid-cols-2 gap-2 pt-1' }, [
+          el('button', {
+            className: 'py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600',
+            text: 'Clear',
+            onclick: () => { APP_STATE.researchResult = null; APP_STATE.currentCapture = { front: '', back: '', extras: [] }; renderApp(); }
+          }),
+          el('button', {
+            className: 'py-2 rounded-xl bg-slate-900 text-white text-xs font-bold',
+            text: '+ Add to Collection',
+            onclick: async () => {
+              const saved = await saveCollectionItem(APP_STATE.researchResult);
+              APP_STATE.researchResult = null;
+              APP_STATE.currentCapture = { front: '', back: '', extras: [] };
+              showToast('Added ' + saved.title + ' to Collection!');
+              pushView({ screen: 'itemDetail', uuid: saved.uuid });
+            }
+          })
+        ])
+      ])
+    );
+  }
+
+  const galleryInput = el('input', {
+    type: 'file', accept: 'image/*', className: 'hidden',
+    onchange: async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const raw = await fileToDataUrl(f);
+      e.target.value = '';
+      await handleCapturedRawImage(raw);
+    }
+  });
+
+  const leftDeck = !isNoodling
+    ? el('label', { className: 'flex flex-col items-center justify-center py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer active:scale-95 transition shadow-sm' }, [
+        el('span', { className: 'text-base', text: '🖼️' }),
+        el('span', { text: 'Photos' }),
+        galleryInput
+      ])
+    : el('div');
+
+  const shutterBtn = el('button', {
+    className: 'mx-auto w-16 h-16 rounded-full bg-amber-100 border-4 border-amber-500 shadow-md flex items-center justify-center active:scale-90 transition',
+    onclick: captureCurrentFrame
+  }, [el('span', { className: 'w-11 h-11 rounded-full bg-white border border-amber-300' })]);
+
+  const queuedCount = APP_STATE.batchQueue.length + (APP_STATE.currentCapture.front || APP_STATE.currentCapture.back ? 1 : 0);
+  const actionLabel = mode === 'single' ? '✨ AI Identify' : mode === 'batch' ? '✨ Batch AI (' + queuedCount + ')' : mode === 'research' ? '✨ Evaluate Coin' : '⚡ Quick Check';
+  const actionHandler = mode === 'single' ? runSingleAiIdentifyAndOpen : mode === 'batch' ? processBatchQueueWithAI : mode === 'research' ? runResearchEvaluation : captureCurrentFrame;
+
+  const rightDeck = el('button', {
+    className: 'flex flex-col items-center justify-center py-2.5 px-2 rounded-2xl bg-slate-900 text-white text-xs font-bold active:scale-95 transition shadow-sm',
+    text: actionLabel,
+    onclick: actionHandler
+  });
+
+  const nativeCam = el('input', {
+    id: 'native-cam-input', type: 'file', accept: 'image/*', capture: 'environment', className: 'hidden',
+    onchange: async (e) => {
+      const f = e.target.files && e.target.files[0];
+      if (!f) return;
+      const raw = await fileToDataUrl(f);
+      e.target.value = '';
+      await handleCapturedRawImage(raw);
+    }
+  });
+
+  root.appendChild(el('div', { className: 'grid grid-cols-3 items-center gap-2 pt-1' }, [leftDeck, shutterBtn, rightDeck]));
+  root.appendChild(nativeCam);
+  return root;
 }
-if (mode === 'research' && APP_STATE.researchResult) {
-const res = APP_STATE.researchResult;
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2.5' }, [
-el('div', { className: 'flex items-start justify-between gap-2' }, [
-el('div', {}, [
-el('span', { className: 'text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200', text: 'Trade Fair Evaluation' }),
-el('h3', { className: 'font-bold text-sm text-slate-900 mt-1', text: res.title }),
-el('p', { className: 'text-xs text-slate-500', text: res.country + ' • ' + res.year + ' • Mintage: ' + (res.mintage || 'N/A') })
-]),
-el('div', { className: 'text-right' }, [
-el('div', { className: 'text-base font-extrabold text-slate-900', text: formatMoney(res.valueAud) }),
-el('span', { className: 'inline-block text-[11px] font-bold px-2 py-0.5 rounded border ' + getGradeBadgeClass(res.grade), text: res.grade })
-])
-]),
-el('div', { className: 'grid grid-cols-2 gap-2 text-xs bg-slate-50 p-2.5 rounded-xl border border-slate-100' }, [
-el('div', {}, ['Gold Melt: ', el('b', { text: formatMoney(res.goldBullionAud) })]),
-el('div', {}, ['Silver Melt: ', el('b', { text: formatMoney(res.silverBullionAud) })])
-]),
-el('p', { className: 'text-xs text-slate-600', text: res.notes || '' }),
-el('div', { className: 'grid grid-cols-2 gap-2 pt-1' }, [
-el('button', {
-className: 'py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-600',
-text: 'Clear',
-onclick: () => { APP_STATE.researchResult = null; APP_STATE.currentCapture = { front: '', back: '', extras: [] }; renderApp(); }
-}),
-el('button', {
-className: 'py-2 rounded-xl bg-slate-900 text-white text-xs font-bold',
-text: '+ Add to Collection',
-onclick: async () => {
-const saved = await saveCollectionItem(APP_STATE.researchResult);
-APP_STATE.researchResult = null;
-APP_STATE.currentCapture = { front: '', back: '', extras: [] };
-showToast('Added ' + saved.title + ' to Collection!');
-pushView({ screen: 'itemDetail', uuid: saved.uuid });
-}
-})
-])
-])
-);
-}
-const galleryInput = el('input', {
-type: 'file',
-accept: 'image/*',
-className: 'hidden',
-onchange: async (e) => {
-const f = e.target.files && e.target.files[0];
-if (!f) return;
-const raw = await fileToDataUrl(f);
-e.target.value = '';
-await handleCapturedRawImage(raw);
-}
-});
-const leftDeck = !isNoodling
-? el('label', { className: 'flex flex-col items-center justify-center py-2.5 rounded-2xl bg-white border border-slate-200 text-slate-700 text-xs font-semibold cursor-pointer active:scale-95 transition shadow-sm' }, [
-el('span', { className: 'text-base', text: '🖼️' }),
-el('span', { text: 'Photos' }),
-galleryInput
-])
-: el('div');
-const shutterBtn = el('button', {
-className: 'mx-auto w-16 h-16 rounded-full bg-amber-100 border-4 border-amber-500 shadow-md flex items-center justify-center active:scale-90 transition',
-onclick: captureCurrentFrame
-}, [el('span', { className: 'w-11 h-11 rounded-full bg-white border border-amber-300' })]);
-const queuedCount = APP_STATE.batchQueue.length + (APP_STATE.currentCapture.front || APP_STATE.currentCapture.back ? 1 : 0);
-const actionLabel = mode === 'single' ? '✨ AI Identify' : mode === 'batch' ? '✨ Batch AI (' + queuedCount + ')' : mode === 'research' ? '✨ Evaluate Coin' : '⚡ Quick Check';
-const actionHandler = mode === 'single' ? runSingleAiIdentifyAndOpen : mode === 'batch' ? processBatchQueueWithAI : mode === 'research' ? runResearchEvaluation : captureCurrentFrame;
-const rightDeck = el('button', {
-className: 'flex flex-col items-center justify-center py-2.5 px-2 rounded-2xl bg-slate-900 text-white text-xs font-bold active:scale-95 transition shadow-sm',
-text: actionLabel,
-onclick: actionHandler
-});
-const nativeCam = el('input', {
-id: 'native-cam-input',
-type: 'file',
-accept: 'image/*',
-capture: 'environment',
-className: 'hidden',
-onchange: async (e) => {
-const f = e.target.files && e.target.files[0];
-if (!f) return;
-const raw = await fileToDataUrl(f);
-e.target.value = '';
-await handleCapturedRawImage(raw);
-}
-});
-root.appendChild(el('div', { className: 'grid grid-cols-3 items-center gap-2 pt-1' }, [leftDeck, shutterBtn, rightDeck]));
-root.appendChild(nativeCam);
-return root;
-}
+// ============================================================================
+// BLOCK 6 OF 9: Scan Action Handlers & Collection Query / Row Builder
+// ============================================================================
+
 async function runSingleAiIdentifyAndOpen() {
-const cap = APP_STATE.currentCapture;
-if (!cap.front && !cap.back) return showToast('Capture or import at least one side first.');
-try {
-showToast('Identifying, orienting & grading with Google AI...', 10000);
-const itemData = await buildItemFromAiScan(cap, APP_STATE.subjectType);
-const saved = await saveCollectionItem(itemData);
-APP_STATE.currentCapture = { front: '', back: '', extras: [] };
-APP_STATE.activeSlot = 'front';
-showToast('Saved: ' + saved.title);
-pushView({ screen: 'itemDetail', uuid: saved.uuid });
-} catch (err) {
-showToast(err.message || 'AI identification failed.');
+  const cap = APP_STATE.currentCapture;
+  if (!cap.front && !cap.back) return showToast('Capture or import at least one side first.');
+  try {
+    showToast('Identifying, orienting & grading with Google AI...', 10000);
+    const itemData = await buildItemFromAiScan(cap, APP_STATE.subjectType);
+    const saved = await saveCollectionItem(itemData);
+    APP_STATE.currentCapture = { front: '', back: '', extras: [] };
+    APP_STATE.activeSlot = 'front';
+    showToast('Saved: ' + saved.title);
+    pushView({ screen: 'itemDetail', uuid: saved.uuid });
+  } catch (err) {
+    showToast(err.message || 'AI identification failed.');
+  }
 }
-}
+
 function addCurrentToBatchQueue() {
-const cap = APP_STATE.currentCapture;
-if (!cap.front && !cap.back) return showToast('Capture or import at least one side before queueing.');
-APP_STATE.batchQueue.push({
-capture: { front: cap.front, back: cap.back, extras: [...cap.extras] },
-subjectType: APP_STATE.subjectType
-});
-APP_STATE.currentCapture = { front: '', back: '', extras: [] };
-APP_STATE.activeSlot = 'front';
-showToast('Added to batch (' + APP_STATE.batchQueue.length + ' queued)');
-renderApp();
+  const cap = APP_STATE.currentCapture;
+  if (!cap.front && !cap.back) return showToast('Capture or import at least one side before queueing.');
+  APP_STATE.batchQueue.push({
+    capture: { front: cap.front, back: cap.back, extras: [...cap.extras] },
+    subjectType: APP_STATE.subjectType
+  });
+  APP_STATE.currentCapture = { front: '', back: '', extras: [] };
+  APP_STATE.activeSlot = 'front';
+  showToast('Added to batch (' + APP_STATE.batchQueue.length + ' queued)');
+  renderApp();
 }
+
 async function processBatchQueueWithAI() {
-if (APP_STATE.currentCapture.front || APP_STATE.currentCapture.back) addCurrentToBatchQueue();
-if (!APP_STATE.batchQueue.length) return showToast('No items in batch queue yet.');
-const batchId = 'batch_' + Date.now();
-const queue = [...APP_STATE.batchQueue];
-APP_STATE.batchQueue = [];
-try {
-for (let i = 0; i < queue.length; i++) {
-showToast('Batch AI processing ' + (i + 1) + ' of ' + queue.length + '...', 12000);
-const itemData = await buildItemFromAiScan(queue[i].capture, queue[i].subjectType, batchId);
-await saveCollectionItem(itemData);
+  if (APP_STATE.currentCapture.front || APP_STATE.currentCapture.back) addCurrentToBatchQueue();
+  if (!APP_STATE.batchQueue.length) return showToast('No items in batch queue yet.');
+  const batchId = 'batch_' + Date.now();
+  const queue = [...APP_STATE.batchQueue];
+  APP_STATE.batchQueue = [];
+  try {
+    for (let i = 0; i < queue.length; i++) {
+      showToast('Batch AI processing ' + (i + 1) + ' of ' + queue.length + '...', 12000);
+      const itemData = await buildItemFromAiScan(queue[i].capture, queue[i].subjectType, batchId);
+      await saveCollectionItem(itemData);
+    }
+    APP_STATE.colFilters = { status: 'unsold', countries: [], categories: [], metals: [], denominations: [], rarities: [], batchId };
+    showToast('Added ' + queue.length + ' item(s) to Collection!');
+    navigateTop('collection');
+  } catch (err) {
+    showToast(err.message || 'Batch processing error.');
+  }
 }
-APP_STATE.colFilters = { status: 'unsold', countries: [], categories: [], metals: [], denominations: [], rarities: [], batchId };
-showToast('Added ' + queue.length + ' item(s) to Collection!');
-navigateTop('collection');
-} catch (err) {
-showToast(err.message || 'Batch processing error.');
-}
-}
+
 async function runNoodlingEvaluation(snapshot) {
-try {
-showToast('Checking ' + APP_STATE.noodleDenom + ' coin...', 6000);
-const ownedItems = await db.items.toArray();
-const catalogEntries = db.auChecklist ? await db.auChecklist.toArray() : AU_CATALOG;
-APP_STATE.noodleResult = await aiNoodleCheck({ snapshotImage: snapshot, denomination: APP_STATE.noodleDenom, ownedItems, catalogEntries });
-renderApp();
-} catch (err) {
-showToast(err.message || 'Noodling check failed.');
+  try {
+    showToast('Checking ' + APP_STATE.noodleDenom + ' coin...', 6000);
+    const ownedItems = await db.items.toArray();
+    const catalogEntries = db.auChecklist ? await db.auChecklist.toArray() : AU_CATALOG;
+    APP_STATE.noodleResult = await aiNoodleCheck({ snapshotImage: snapshot, denomination: APP_STATE.noodleDenom, ownedItems, catalogEntries });
+    renderApp();
+  } catch (err) {
+    showToast(err.message || 'Noodling check failed.');
+  }
 }
-}
+
 async function runResearchEvaluation() {
-const cap = APP_STATE.currentCapture;
-if (!cap.front && !cap.back) return showToast('Capture or import a photo first.');
-try {
-showToast('Evaluating coin for trade fair research...', 8000);
-APP_STATE.researchResult = await buildItemFromAiScan(cap, APP_STATE.subjectType);
-renderApp();
-} catch (err) {
-showToast(err.message || 'Research evaluation failed.');
+  const cap = APP_STATE.currentCapture;
+  if (!cap.front && !cap.back) return showToast('Capture or import a photo first.');
+  try {
+    showToast('Evaluating coin for trade fair research...', 8000);
+    APP_STATE.researchResult = await buildItemFromAiScan(cap, APP_STATE.subjectType);
+    renderApp();
+  } catch (err) {
+    showToast(err.message || 'Research evaluation failed.');
+  }
 }
-}
-// ============================================================================
-// PART 3 OF 4: My Collection List, Multi-Toggle Filter Drawer & Coin Detail Page
-// ============================================================================
 
 function applyCollectionQuery(items, filters, search, sort) {
   let list = [...items];
@@ -851,6 +869,9 @@ function buildCollectionItemRowNode(item, showPhotos) {
     ]
   );
 }
+// ============================================================================
+// BLOCK 7 OF 9: renderCollectionView & Multi-Toggle Filter Drawer
+// ============================================================================
 
 async function renderCollectionView() {
   const allItems = await db.items.toArray();
@@ -946,509 +967,528 @@ async function renderCollectionView() {
       { id: 'trade_coin', label: 'Trade Coins' }
     ];
     const metals = ['Gold', 'Silver', 'Bronze', 'Cupro-Nickel', 'Aluminium-Bronze', 'Polymer'];
-const rarities = ['Common', 'Scarce', 'Rare', 'Key Date'];
-const makeToggle = (group, val, label) => {
-const isOn = group === 'status' ? pf.status === val : (pf[group] || []).includes(val);
-return el('button', {
-className:
-'px-2.5 py-1 rounded-lg text-xs font-medium border transition ' +
-(isOn ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'),
-text: label,
-onclick: () => {
-if (!_pendingColFilters) _pendingColFilters = JSON.parse(JSON.stringify(APP_STATE.colFilters));
-if (group === 'status') {
-_pendingColFilters.status = val;
-} else {
-const arr = _pendingColFilters[group] || [];
-const idx = arr.indexOf(val);
-if (idx >= 0) arr.splice(idx, 1);
-else arr.push(val);
-_pendingColFilters[group] = arr;
+    const rarities = ['Common', 'Scarce', 'Rare', 'Key Date'];
+
+    const makeToggle = (group, val, label) => {
+      const isOn = group === 'status' ? pf.status === val : (pf[group] || []).includes(val);
+      return el('button', {
+        className:
+          'px-2.5 py-1 rounded-lg text-xs font-medium border transition ' +
+          (isOn ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'),
+        text: label,
+        onclick: () => {
+          if (!_pendingColFilters) _pendingColFilters = JSON.parse(JSON.stringify(APP_STATE.colFilters));
+          if (group === 'status') {
+            _pendingColFilters.status = val;
+          } else {
+            const arr = _pendingColFilters[group] || [];
+            const idx = arr.indexOf(val);
+            if (idx >= 0) arr.splice(idx, 1);
+            else arr.push(val);
+            _pendingColFilters[group] = arr;
+          }
+          renderApp();
+        }
+      });
+    };
+
+    const drawerChildren = [
+      el('div', { className: 'flex items-center justify-between' }, [
+        el('span', { className: 'font-bold text-xs text-slate-900 uppercase tracking-wider', text: 'Filter Options' }),
+        el('button', {
+          className: 'text-xs text-slate-400',
+          text: 'Close',
+          onclick: () => { APP_STATE.colFilterDrawerOpen = false; renderApp(); }
+        })
+      ]),
+      el('div', {}, [
+        el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Collection Status' }),
+        el('div', { className: 'flex flex-wrap gap-1.5' }, [
+          makeToggle('status', 'unsold', 'Unsold (Default)'),
+          makeToggle('status', 'sold', 'Sold Only'),
+          makeToggle('status', 'all', 'All (Unsold + Sold)')
+        ])
+      ]),
+      el('div', {}, [
+        el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Category' }),
+        el('div', { className: 'flex flex-wrap gap-1.5' }, categories.map((c) => makeToggle('categories', c.id, c.label)))
+      ]),
+      el('div', {}, [
+        el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Metal / Bullion' }),
+        el('div', { className: 'flex flex-wrap gap-1.5' }, metals.map((m) => makeToggle('metals', m, m)))
+      ])
+    ];
+
+    if (uniqueCountries.length) {
+      drawerChildren.push(
+        el('div', {}, [
+          el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Country' }),
+          el('div', { className: 'flex flex-wrap gap-1.5' }, uniqueCountries.map((c) => makeToggle('countries', c, c)))
+        ])
+      );
+    }
+
+    if (uniqueDenoms.length) {
+      drawerChildren.push(
+        el('div', {}, [
+          el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Denomination' }),
+          el('div', { className: 'flex flex-wrap gap-1.5' }, uniqueDenoms.map((d) => makeToggle('denominations', d, d)))
+        ])
+      );
+    }
+
+    drawerChildren.push(
+      el('div', {}, [
+        el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Rarity' }),
+        el('div', { className: 'flex flex-wrap gap-1.5' }, rarities.map((r) => makeToggle('rarities', r, r)))
+      ]),
+      el('div', { className: 'grid grid-cols-2 gap-2 pt-1 border-t border-slate-100' }, [
+        el('button', { className: 'py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700', text: 'Clear Filters', onclick: clearColFilters }),
+        el('button', {
+          className: 'py-2 rounded-xl bg-slate-900 text-white text-xs font-bold',
+          text: 'Apply Filters',
+          onclick: () => {
+            if (_pendingColFilters) APP_STATE.colFilters = _pendingColFilters;
+            APP_STATE.colFilterDrawerOpen = false;
+            renderApp();
+          }
+        })
+      ])
+    );
+
+    root.appendChild(el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-md space-y-3' }, drawerChildren));
+  }
+
+  root.appendChild(
+    el('div', { className: 'flex items-center justify-between px-1 text-xs text-slate-500' }, [
+      el('span', {}, ['Showing ', el('b', { className: 'text-slate-800', text: String(filtered.length) }), ' item(s)']),
+      el('span', {}, ['Total: ', el('b', { className: 'text-slate-900', text: formatMoney(totalVal) })])
+    ])
+  );
+
+  root.appendChild(
+    el(
+      'div',
+      { className: APP_STATE.colShowPhotos ? 'space-y-2.5' : 'space-y-1.5' },
+      filtered.length
+        ? filtered.map((item) => buildCollectionItemRowNode(item, APP_STATE.colShowPhotos))
+        : [
+            el('div', {
+              className: 'bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500',
+              text: 'No items match your current filters. Tap Add / Scan to capture your first coin or note!'
+            })
+          ]
+    )
+  );
+
+  return root;
 }
-renderApp();
-}
-});
-};
-const drawerChildren = [
-el('div', { className: 'flex items-center justify-between' }, [
-el('span', { className: 'font-bold text-xs text-slate-900 uppercase tracking-wider', text: 'Filter Options' }),
-el('button', {
-className: 'text-xs text-slate-400',
-text: 'Close',
-onclick: () => { APP_STATE.colFilterDrawerOpen = false; renderApp(); }
-})
-]),
-el('div', {}, [
-el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Collection Status' }),
-el('div', { className: 'flex flex-wrap gap-1.5' }, [
-makeToggle('status', 'unsold', 'Unsold (Default)'),
-makeToggle('status', 'sold', 'Sold Only'),
-makeToggle('status', 'all', 'All (Unsold + Sold)')
-])
-]),
-el('div', {}, [
-el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Category' }),
-el('div', { className: 'flex flex-wrap gap-1.5' }, categories.map((c) => makeToggle('categories', c.id, c.label)))
-]),
-el('div', {}, [
-el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Metal / Bullion' }),
-el('div', { className: 'flex flex-wrap gap-1.5' }, metals.map((m) => makeToggle('metals', m, m)))
-])
-];
-if (uniqueCountries.length) {
-drawerChildren.push(
-el('div', {}, [
-el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Country' }),
-el('div', { className: 'flex flex-wrap gap-1.5' }, uniqueCountries.map((c) => makeToggle('countries', c, c)))
-])
-);
-}
-if (uniqueDenoms.length) {
-drawerChildren.push(
-el('div', {}, [
-el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Denomination' }),
-el('div', { className: 'flex flex-wrap gap-1.5' }, uniqueDenoms.map((d) => makeToggle('denominations', d, d)))
-])
-);
-}
-drawerChildren.push(
-el('div', {}, [
-el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Rarity' }),
-el('div', { className: 'flex flex-wrap gap-1.5' }, rarities.map((r) => makeToggle('rarities', r, r)))
-]),
-el('div', { className: 'grid grid-cols-2 gap-2 pt-1 border-t border-slate-100' }, [
-el('button', { className: 'py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700', text: 'Clear Filters', onclick: clearColFilters }),
-el('button', {
-className: 'py-2 rounded-xl bg-slate-900 text-white text-xs font-bold',
-text: 'Apply Filters',
-onclick: () => {
-if (_pendingColFilters) APP_STATE.colFilters = _pendingColFilters;
-APP_STATE.colFilterDrawerOpen = false;
-renderApp();
-}
-})
-])
-);
-root.appendChild(el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-md space-y-3' }, drawerChildren));
-}
-root.appendChild(
-el('div', { className: 'flex items-center justify-between px-1 text-xs text-slate-500' }, [
-el('span', {}, ['Showing ', el('b', { className: 'text-slate-800', text: String(filtered.length) }), ' item(s)']),
-el('span', {}, ['Total: ', el('b', { className: 'text-slate-900', text: formatMoney(totalVal) })])
-])
-);
-root.appendChild(
-el(
-'div',
-{ className: APP_STATE.colShowPhotos ? 'space-y-2.5' : 'space-y-1.5' },
-filtered.length
-? filtered.map((item) => buildCollectionItemRowNode(item, APP_STATE.colShowPhotos))
-: [
-el('div', {
-className: 'bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs text-slate-500',
-text: 'No items match your current filters. Tap Add / Scan to capture your first coin or note!'
-})
-]
-)
-);
-return root;
-}
+
 function clearColFilters() {
-APP_STATE.colFilters = {
-status: 'unsold',
-countries: [],
-categories: [],
-metals: [],
-denominations: [],
-rarities: [],
-batchId: ''
-};
-_pendingColFilters = null;
-APP_STATE.colFilterDrawerOpen = false;
-renderApp();
-}
-async function renderItemDetailView(uuid) {
-const item = await db.items.where('uuid').equals(uuid).first();
-if (!item) {
-return el('div', { className: 'bg-white rounded-2xl p-6 text-center text-xs text-slate-500', text: 'Item not found.' });
-}
-const isCoin = item.category === 'coin' || item.category === 'trade_coin';
-const activeThumb = resolveListThumbnail(item);
-const allPhotos = [
-{ key: 'front', label: 'Obverse', src: item.frontImage },
-{ key: 'back', label: 'Reverse', src: item.backImage },
-...(item.extraImages || []).map((src, idx) => ({ key: idx, label: 'Extra ' + (idx + 1), src }))
-].filter((p) => p.src);
-const root = el('div', { className: 'space-y-3 pb-6' });
-const obverseBox = el(
-'div',
-{
-className: 'relative coin-well rounded-xl aspect-square flex items-center justify-center p-2 cursor-pointer overflow-hidden',
-onclick: () => openPhotoInspector(item.frontImage, item.title + ' • Obverse')
-},
-[
-item.frontImage
-? el('img', { src: item.frontImage, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-contain') })
-: el('span', { className: 'text-xs text-slate-400', text: 'No Obverse' }),
-el('span', { className: 'absolute bottom-1.5 left-2 text-[10px] font-medium text-white/80 bg-black/45 px-1.5 py-0.5 rounded', text: 'Obverse' }),
-item.frontImage
-? el('span', { className: 'absolute top-1.5 right-1.5 text-xs bg-black/45 text-white w-6 h-6 rounded-full flex items-center justify-center', text: '🔍' })
-: null
-]
-);
-const addReverseInput = el('input', {
-type: 'file',
-accept: 'image/*',
-className: 'hidden',
-onchange: (e) => addSideOrExtraPhoto(item.uuid, 'back', e)
-});
-const reverseBox = el(
-'div',
-{
-className: 'relative coin-well rounded-xl aspect-square flex items-center justify-center p-2 cursor-pointer overflow-hidden',
-onclick: () => { if (item.backImage) openPhotoInspector(item.backImage, item.title + ' • Reverse'); }
-},
-[
-item.backImage
-? el('img', { src: item.backImage, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-contain') })
-: el('label', { className: 'text-xs text-amber-300 underline cursor-pointer', onclick: (e) => e.stopPropagation() }, ['+ Add Reverse', addReverseInput]),
-el('span', { className: 'absolute bottom-1.5 left-2 text-[10px] font-medium text-white/80 bg-black/45 px-1.5 py-0.5 rounded', text: 'Reverse' }),
-item.backImage
-? el('span', { className: 'absolute top-1.5 right-1.5 text-xs bg-black/45 text-white w-6 h-6 rounded-full flex items-center justify-center', text: '🔍' })
-: null
-]
-);
-const extraStripItems = allPhotos.map((p) => {
-const isPinned = p.src === activeThumb;
-const isRoundThumb = isCoin && (p.key === 'front' || p.key === 'back');
-return el('div', { className: 'shrink-0 flex flex-col items-center gap-1' }, [
-el(
-'div',
-{
-className:
-'w-14 h-14 coin-well ' +
-(isRoundThumb ? 'rounded-full' : 'rounded-xl') +
-' overflow-hidden border-2 ' +
-(isPinned ? 'border-amber-400' : 'border-slate-600') +
-' cursor-pointer',
-onclick: () => openPhotoInspector(p.src, item.title + ' • ' + p.label)
-},
-[el('img', { src: p.src, className: 'w-full h-full ' + (isRoundThumb ? 'coin-circle' : 'object-cover') })]
-),
-el('button', {
-className: 'text-[9px] font-semibold px-1.5 py-0.5 rounded ' + (isPinned ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'),
-text: isPinned ? '✓ List Photo' : 'Use in List',
-onclick: async () => {
-const parsedKey = isNaN(Number(p.key)) ? p.key : Number(p.key);
-await saveCollectionItem({ ...item, listThumbnailOverride: parsedKey });
-showToast('Updated list thumbnail');
-renderApp();
-}
-})
-]);
-});
-const addExtraInput = el('input', {
-type: 'file',
-accept: 'image/*',
-className: 'hidden',
-onchange: (e) => addSideOrExtraPhoto(item.uuid, 'extra', e)
-});
-const addExtraBtn = el(
-'label',
-{
-className: 'shrink-0 w-14 h-14 rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-500 text-[10px] font-semibold cursor-pointer hover:border-blue-500'
-},
-[el('span', { className: 'text-base leading-none', text: '+' }), el('span', { text: 'Photo' }), addExtraInput]
-);
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 shadow-sm space-y-2.5' }, [
-el('div', { className: 'grid grid-cols-2 gap-2.5' }, [obverseBox, reverseBox]),
-el('div', { className: 'flex items-center gap-2.5 overflow-x-auto no-scrollbar pt-1' }, [...extraStripItems, addExtraBtn])
-])
-);
-const gradeInput = el('input', {
-type: 'text',
-value: item.grade || '',
-className: 'w-full bg-transparent font-bold text-slate-900 focus:outline-none mt-0.5',
-onchange: async (e) => {
-await saveCollectionItem({ ...item, grade: e.target.value });
-showToast('Saved');
-renderApp();
-}
-});
-const mmInput = el('input', {
-type: 'text',
-value: item.mintmark || '',
-className: 'w-full bg-transparent font-bold text-slate-900 focus:outline-none mt-0.5',
-onchange: async (e) => {
-const trimmed = e.target.value.trim();
-const isKnown = Boolean(trimmed) && trimmed.toLowerCase() !== 'unknown';
-await saveCollectionItem({ ...item, mintmark: trimmed || 'None', mintmarkVerified: isKnown });
-showToast('Mintmark saved as confirmed fact');
-renderApp();
-}
-});
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-3' }, [
-el('div', { className: 'flex items-start justify-between gap-2' }, [
-el('div', {}, [
-el('h2', { className: 'font-extrabold text-base text-slate-900 leading-snug', text: item.title }),
-el('p', { className: 'text-xs text-slate-500 mt-0.5', text: item.country + ' • ' + item.year + ' • ' + (item.metal || item.category) })
-]),
-el('span', {
-className: 'text-xs font-extrabold px-2.5 py-1 rounded-lg border shrink-0 ' + getGradeBadgeClass(item.grade),
-text: item.grade || 'Ungraded'
-})
-]),
-el('div', { className: 'grid grid-cols-2 gap-2.5' }, [
-el('div', { className: 'bg-slate-50 rounded-xl p-2.5 border border-slate-200/80 text-center' }, [
-el('div', { className: 'text-[11px] font-medium text-slate-500', text: 'Value' }),
-el('div', { className: 'text-lg font-extrabold text-amber-600 mt-0.5', text: formatMoney(item.valueAud) })
-]),
-el('div', { className: 'bg-slate-50 rounded-xl p-2.5 border border-slate-200/80 text-center' }, [
-el('div', { className: 'text-[11px] font-medium text-slate-500', text: 'Bullion' }),
-el('div', { className: 'text-lg font-extrabold text-slate-800 mt-0.5', text: formatMoney(item.bullionAud) })
-])
-]),
-el('div', { className: 'grid grid-cols-2 gap-2 text-xs' }, [
-el('label', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80 block' }, [
-el('span', { className: 'text-[10px] text-slate-400 block', text: 'Grade' }),
-gradeInput
-]),
-el('label', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80 block' }, [
-el('span', { className: 'text-[10px] text-slate-400 block', text: 'Mintmark' + (item.mintmarkVerified ? ' (Fact)' : '') }),
-mmInput
-]),
-el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, [
-el('span', { className: 'text-[10px] text-slate-400 block', text: 'Mintage' }),
-el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.mintage || 'Unknown' })
-]),
-el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, [
-el('span', { className: 'text-[10px] text-slate-400 block', text: 'Rarity' }),
-el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.rarity || 'Common' })
-])
-]),
-el('button', {
-className: 'w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.99] transition',
-text: '✨ Re-Grade & Re-Price with AI',
-onclick: () => runUnifiedRegradeAndReprice(item.uuid)
-})
-])
-);
-if (!item.mintmarkVerified && (!item.mintmark || item.mintmark === 'Unknown') && item.mintmarkGuide) {
-const mmOpts = (item.mintmarkGuide.options || []).map((opt) =>
-el('button', {
-className: 'px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-800 text-xs font-semibold border border-slate-200',
-text: '✓ ' + opt,
-onclick: async () => {
-await saveCollectionItem({ ...item, mintmark: opt, mintmarkVerified: true });
-showToast('Confirmed mintmark: ' + opt);
-renderApp();
-}
-})
-);
-const svgBox = item.mintmarkGuide.svgDiagram
-? el('div', { className: 'w-28 h-28 mx-auto coin-well rounded-xl p-2', svgMarkup: item.mintmarkGuide.svgDiagram })
-: null;
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-amber-200 p-3.5 shadow-sm space-y-2' }, [
-el('div', { className: 'flex items-center justify-between' }, [
-el('span', { className: 'text-xs font-bold text-amber-900', text: '🔍 Mintmark Identification Guide' }),
-el('span', { className: 'text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800', text: 'Unverified' })
-]),
-el('p', { className: 'text-xs text-slate-600', text: item.mintmarkGuide.summary || 'Check coin for mintmark and select below:' }),
-svgBox,
-el('div', { className: 'flex flex-wrap gap-1.5 pt-1' }, mmOpts)
-])
-);
-}
-const pendingErrors = (item.pendingErrors || []).filter(
-(err) => !(item.confirmedErrors || []).some((c) => c.id === err.id) && !(item.dismissedErrors || []).includes(err.id)
-);
-for (const err of pendingErrors) {
-const errSvg = err.svgDiagram ? el('div', { className: 'w-40 h-24 mx-auto coin-well rounded-xl p-2', svgMarkup: err.svgDiagram }) : null;
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2' }, [
-el('div', { className: 'flex items-start justify-between gap-2' }, [
-el('div', {}, [
-el('span', { className: 'text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2 py-0.5 rounded', text: 'Known Variety / Error Check' }),
-el('h4', { className: 'font-bold text-xs text-slate-900 mt-1', text: err.name + (err.valuePremiumAud ? ' (' + err.valuePremiumAud + ')' : '') })
-]),
-el('div', { className: 'flex gap-1.5 shrink-0' }, [
-el('button', {
-className: 'px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold',
-text: '✓ Yes',
-onclick: async () => {
-const confirmedErrors = [...(item.confirmedErrors || []), err];
-await saveCollectionItem({ ...item, confirmedErrors });
-showToast('Added variety: ' + err.name);
-renderApp();
-}
-}),
-el('button', {
-className: 'px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold',
-text: '✕ No',
-onclick: async () => {
-const dismissedErrors = [...(item.dismissedErrors || []), err.id];
-await saveCollectionItem({ ...item, dismissedErrors });
-showToast('Dismissed variety');
-renderApp();
-}
-})
-])
-]),
-el('p', { className: 'text-xs text-slate-600', text: err.description || '' }),
-errSvg
-])
-);
-}
-const manualErrInput = el('input', {
-type: 'text',
-placeholder: 'Add known error / variety (treated as fact)...',
-className: 'flex-1 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-blue-500'
-});
-const confirmedPills = (item.confirmedErrors || []).length
-? (item.confirmedErrors || []).map((e) =>
-el('span', { className: 'inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200', text: '✓ ' + e.name })
-)
-: [el('span', { className: 'text-xs text-slate-400', text: 'None recorded' })];
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2' }, [
-el('div', { className: 'text-xs font-bold text-slate-900', text: 'Confirmed Errors & Varieties' }),
-el('div', { className: 'flex flex-wrap gap-1.5' }, confirmedPills),
-el('div', { className: 'flex gap-1.5 pt-1' }, [
-manualErrInput,
-el('button', {
-className: 'px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-bold',
-text: '+ Add',
-onclick: async () => {
-const name = manualErrInput.value.trim();
-if (!name) return;
-const confirmedErrors = [...(item.confirmedErrors || []), { id: 'manual_' + Date.now(), name, description: 'Owner-confirmed variety' }];
-await saveCollectionItem({ ...item, confirmedErrors });
-showToast('Added variety: ' + name);
-renderApp();
-}
-})
-])
-])
-);
-if (item.subItems && item.subItems.length) {
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2' }, [
-el('div', { className: 'text-xs font-bold text-slate-900', text: 'Set Contents (' + item.subItems.length + ' Coins)' }),
-el(
-'div',
-{ className: 'divide-y divide-slate-100' },
-item.subItems.map((sub) =>
-el('div', { className: 'py-1.5 flex items-center justify-between text-xs' }, [
-el('span', { className: 'text-slate-800 font-medium', text: sub.title }),
-el('span', { className: 'text-slate-400', text: sub.denomination || '' })
-])
-)
-)
-])
-);
-}
-const specialTextarea = el('textarea', {
-rows: '2',
-placeholder: 'e.g. Contemporary forgery, die crack through date, light cleaning...',
-className: 'w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-900 focus:outline-none focus:border-blue-500',
-text: item.specialDetails || '',
-onchange: async (e) => {
-await saveCollectionItem({ ...item, specialDetails: e.target.value });
-showToast('Saved special details');
-renderApp();
-}
-});
-const locInput = el('input', {
-type: 'text',
-value: item.storageLocation || '',
-placeholder: 'e.g. Safe Box 1, Album 2 Page 4...',
-className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500',
-onchange: async (e) => {
-await saveCollectionItem({ ...item, storageLocation: e.target.value });
-showToast('Saved location');
-renderApp();
-}
-});
-const soldCheckbox = el('input', {
-type: 'checkbox',
-checked: Boolean(item.isSold),
-className: 'w-5 h-5 accent-slate-900 rounded cursor-pointer',
-onchange: async (e) => {
-await saveCollectionItem({ ...item, isSold: e.target.checked });
-showToast(e.target.checked ? 'Marked as Sold (excluded from active & AU counts)' : 'Restored to active collection');
-renderApp();
-}
-});
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-3' }, [
-el('label', { className: 'block' }, [
-el('span', { className: 'text-[11px] font-semibold text-slate-600 block mb-1', text: 'Special Details (Error description, Forgery status, Notes — used by AI)' }),
-specialTextarea
-]),
-el('label', { className: 'block' }, [
-el('span', { className: 'text-[11px] font-semibold text-slate-600 block mb-1', text: 'Storage Location' }),
-locInput
-]),
-el('div', { className: 'flex items-center justify-between pt-2 border-t border-slate-100' }, [
-el('div', {}, [
-el('div', { className: 'text-xs font-bold text-slate-900', text: 'Mark as Sold' }),
-el('div', { className: 'text-[10px] text-slate-500', text: 'Hides from default lists & excludes from AU checklist counts' })
-]),
-soldCheckbox
-])
-])
-);
-return root;
-}
-async function addSideOrExtraPhoto(uuid, target, e) {
-const file = e.target.files && e.target.files[0];
-if (!file) return;
-const raw = await fileToDataUrl(file);
-e.target.value = '';
-const item = await db.items.where('uuid').equals(uuid).first();
-if (!item) return;
-const isCoin = item.category === 'coin' || item.category === 'trade_coin';
-const shape = target === 'extra' ? 'rect' : isCoin ? 'coin' : 'rect';
-const tier = isCoin ? 'coin' : 'banknote_or_set';
-const cropped = await openInteractiveCropper(raw, shape, tier);
-if (!cropped) return;
-if (target === 'back') {
-await saveCollectionItem({ ...item, backImage: cropped });
-} else {
-const extraImages = [...(item.extraImages || []), cropped];
-await saveCollectionItem({ ...item, extraImages });
-}
-showToast('Photo added');
-renderApp();
-}
-async function runUnifiedRegradeAndReprice(uuid) {
-const item = await db.items.where('uuid').equals(uuid).first();
-if (!item) return;
-try {
-showToast('Re-grading & re-pricing with Google AI...', 10000);
-const res = await aiRegradeAndRepriceItem(item);
-await saveCollectionItem({
-...item,
-grade: res.grade || item.grade,
-mintage: res.mintage || item.mintage,
-rarity: res.rarity || item.rarity,
-goldBullionAud: Number(res.goldBullionAud) || 0,
-silverBullionAud: Number(res.silverBullionAud) || 0,
-bullionAud: Number(res.bullionAud) || 0,
-valueAud: Number(res.valueAud) || item.valueAud,
-notes: res.notes || item.notes
-});
-showToast('Updated: ' + res.grade + ' • ' + formatMoney(res.valueAud));
-renderApp();
-} catch (err) {
-showToast(err.message || 'AI re-grade failed.');
-}
+  APP_STATE.colFilters = {
+    status: 'unsold',
+    countries: [],
+    categories: [],
+    metals: [],
+    denominations: [],
+    rarities: [],
+    batchId: ''
+  };
+  _pendingColFilters = null;
+  APP_STATE.colFilterDrawerOpen = false;
+  renderApp();
 }
 // ============================================================================
-// PART 4 OF 4: AU List, Needed Reference, My Stock, Stats, Settings & Bootstrap
+// BLOCK 8 OF 9: Coin Detail Page (Gallery, Specs & Unified AI Button)
+// ============================================================================
+
+async function renderItemDetailView(uuid) {
+  const item = await db.items.where('uuid').equals(uuid).first();
+  if (!item) {
+    return el('div', { className: 'bg-white rounded-2xl p-6 text-center text-xs text-slate-500', text: 'Item not found.' });
+  }
+
+  const isCoin = item.category === 'coin' || item.category === 'trade_coin';
+  const activeThumb = resolveListThumbnail(item);
+  const allPhotos = [
+    { key: 'front', label: 'Obverse', src: item.frontImage },
+    { key: 'back', label: 'Reverse', src: item.backImage },
+    ...(item.extraImages || []).map((src, idx) => ({ key: idx, label: 'Extra ' + (idx + 1), src }))
+  ].filter((p) => p.src);
+
+  const root = el('div', { className: 'space-y-3 pb-6' });
+
+  const obverseBox = el(
+    'div',
+    {
+      className: 'relative coin-well rounded-xl aspect-square flex items-center justify-center p-2 cursor-pointer overflow-hidden',
+      onclick: () => openPhotoInspector(item.frontImage, item.title + ' • Obverse')
+    },
+    [
+      item.frontImage
+        ? el('img', { src: item.frontImage, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-contain') })
+        : el('span', { className: 'text-xs text-slate-400', text: 'No Obverse' }),
+      el('span', { className: 'absolute bottom-1.5 left-2 text-[10px] font-medium text-white/80 bg-black/45 px-1.5 py-0.5 rounded', text: 'Obverse' }),
+      item.frontImage
+        ? el('span', { className: 'absolute top-1.5 right-1.5 text-xs bg-black/45 text-white w-6 h-6 rounded-full flex items-center justify-center', text: '🔍' })
+        : null
+    ]
+  );
+
+  const addReverseInput = el('input', {
+    type: 'file', accept: 'image/*', className: 'hidden',
+    onchange: (e) => addSideOrExtraPhoto(item.uuid, 'back', e)
+  });
+
+  const reverseBox = el(
+    'div',
+    {
+      className: 'relative coin-well rounded-xl aspect-square flex items-center justify-center p-2 cursor-pointer overflow-hidden',
+      onclick: () => { if (item.backImage) openPhotoInspector(item.backImage, item.title + ' • Reverse'); }
+    },
+    [
+      item.backImage
+        ? el('img', { src: item.backImage, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-contain') })
+        : el('label', { className: 'text-xs text-amber-300 underline cursor-pointer', onclick: (e) => e.stopPropagation() }, ['+ Add Reverse', addReverseInput]),
+      el('span', { className: 'absolute bottom-1.5 left-2 text-[10px] font-medium text-white/80 bg-black/45 px-1.5 py-0.5 rounded', text: 'Reverse' }),
+      item.backImage
+        ? el('span', { className: 'absolute top-1.5 right-1.5 text-xs bg-black/45 text-white w-6 h-6 rounded-full flex items-center justify-center', text: '🔍' })
+        : null
+    ]
+  );
+
+  const extraStripItems = allPhotos.map((p) => {
+    const isPinned = p.src === activeThumb;
+    const isRoundThumb = isCoin && (p.key === 'front' || p.key === 'back');
+    return el('div', { className: 'shrink-0 flex flex-col items-center gap-1' }, [
+      el(
+        'div',
+        {
+          className:
+            'w-14 h-14 coin-well ' +
+            (isRoundThumb ? 'rounded-full' : 'rounded-xl') +
+            ' overflow-hidden border-2 ' +
+            (isPinned ? 'border-amber-400' : 'border-slate-600') +
+            ' cursor-pointer',
+          onclick: () => openPhotoInspector(p.src, item.title + ' • ' + p.label)
+        },
+        [el('img', { src: p.src, className: 'w-full h-full ' + (isRoundThumb ? 'coin-circle' : 'object-cover') })]
+      ),
+      el('button', {
+        className: 'text-[9px] font-semibold px-1.5 py-0.5 rounded ' + (isPinned ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'),
+        text: isPinned ? '✓ List Photo' : 'Use in List',
+        onclick: async () => {
+          const parsedKey = isNaN(Number(p.key)) ? p.key : Number(p.key);
+          await saveCollectionItem({ ...item, listThumbnailOverride: parsedKey });
+          showToast('Updated list thumbnail');
+          renderApp();
+        }
+      })
+    ]);
+  });
+
+  const addExtraInput = el('input', {
+    type: 'file', accept: 'image/*', className: 'hidden',
+    onchange: (e) => addSideOrExtraPhoto(item.uuid, 'extra', e)
+  });
+
+  const addExtraBtn = el(
+    'label',
+    {
+      className: 'shrink-0 w-14 h-14 rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-500 text-[10px] font-semibold cursor-pointer hover:border-blue-500'
+    },
+    [el('span', { className: 'text-base leading-none', text: '+' }), el('span', { text: 'Photo' }), addExtraInput]
+  );
+
+  root.appendChild(
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 shadow-sm space-y-2.5' }, [
+      el('div', { className: 'grid grid-cols-2 gap-2.5' }, [obverseBox, reverseBox]),
+      el('div', { className: 'flex items-center gap-2.5 overflow-x-auto no-scrollbar pt-1' }, [...extraStripItems, addExtraBtn])
+    ])
+  );
+
+  const gradeInput = el('input', {
+    type: 'text', value: item.grade || '',
+    className: 'w-full bg-transparent font-bold text-slate-900 focus:outline-none mt-0.5',
+    onchange: async (e) => { await saveCollectionItem({ ...item, grade: e.target.value }); showToast('Saved'); renderApp(); }
+  });
+
+  const mmInput = el('input', {
+    type: 'text', value: item.mintmark || '',
+    className: 'w-full bg-transparent font-bold text-slate-900 focus:outline-none mt-0.5',
+    onchange: async (e) => {
+      const trimmed = e.target.value.trim();
+      const isKnown = Boolean(trimmed) && trimmed.toLowerCase() !== 'unknown';
+      await saveCollectionItem({ ...item, mintmark: trimmed || 'None', mintmarkVerified: isKnown });
+      showToast('Mintmark saved as confirmed fact');
+      renderApp();
+    }
+  });
+
+  root.appendChild(
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-3' }, [
+      el('div', { className: 'flex items-start justify-between gap-2' }, [
+        el('div', {}, [
+          el('h2', { className: 'font-extrabold text-base text-slate-900 leading-snug', text: item.title }),
+          el('p', { className: 'text-xs text-slate-500 mt-0.5', text: item.country + ' • ' + item.year + ' • ' + (item.metal || item.category) })
+        ]),
+        el('span', {
+          className: 'text-xs font-extrabold px-2.5 py-1 rounded-lg border shrink-0 ' + getGradeBadgeClass(item.grade),
+          text: item.grade || 'Ungraded'
+        })
+      ]),
+      el('div', { className: 'grid grid-cols-2 gap-2.5' }, [
+        el('div', { className: 'bg-slate-50 rounded-xl p-2.5 border border-slate-200/80 text-center' }, [
+          el('div', { className: 'text-[11px] font-medium text-slate-500', text: 'Value' }),
+          el('div', { className: 'text-lg font-extrabold text-amber-600 mt-0.5', text: formatMoney(item.valueAud) })
+        ]),
+        el('div', { className: 'bg-slate-50 rounded-xl p-2.5 border border-slate-200/80 text-center' }, [
+          el('div', { className: 'text-[11px] font-medium text-slate-500', text: 'Bullion' }),
+          el('div', { className: 'text-lg font-extrabold text-slate-800 mt-0.5', text: formatMoney(item.bullionAud) })
+        ])
+      ]),
+      el('div', { className: 'grid grid-cols-2 gap-2 text-xs' }, [
+        el('label', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80 block' }, [
+          el('span', { className: 'text-[10px] text-slate-400 block', text: 'Grade' }),
+          gradeInput
+        ]),
+        el('label', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80 block' }, [
+          el('span', { className: 'text-[10px] text-slate-400 block', text: 'Mintmark' + (item.mintmarkVerified ? ' (Fact)' : '') }),
+          mmInput
+        ]),
+        el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, [
+          el('span', { className: 'text-[10px] text-slate-400 block', text: 'Mintage' }),
+          el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.mintage || 'Unknown' })
+        ]),
+        el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, [
+          el('span', { className: 'text-[10px] text-slate-400 block', text: 'Rarity' }),
+          el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.rarity || 'Common' })
+        ])
+      ]),
+      el('button', {
+        className: 'w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.99] transition',
+        text: '✨ Re-Grade & Re-Price with AI',
+        onclick: () => runUnifiedRegradeAndReprice(item.uuid)
+      })
+    ])
+  );
+// ============================================================================
+// BLOCK 9 OF 12: Coin Detail Page (Mintmark Guide, Varieties, Notes & Sold)
+// ============================================================================
+
+  if (!item.mintmarkVerified && (!item.mintmark || item.mintmark === 'Unknown') && item.mintmarkGuide) {
+    const mmOpts = (item.mintmarkGuide.options || []).map((opt) =>
+      el('button', {
+        className: 'px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-emerald-100 text-slate-800 text-xs font-semibold border border-slate-200',
+        text: '✓ ' + opt,
+        onclick: async () => {
+          await saveCollectionItem({ ...item, mintmark: opt, mintmarkVerified: true });
+          showToast('Confirmed mintmark: ' + opt);
+          renderApp();
+        }
+      })
+    );
+    const svgBox = item.mintmarkGuide.svgDiagram
+      ? el('div', { className: 'w-28 h-28 mx-auto coin-well rounded-xl p-2', svgMarkup: item.mintmarkGuide.svgDiagram })
+      : null;
+
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-amber-200 p-3.5 shadow-sm space-y-2' }, [
+        el('div', { className: 'flex items-center justify-between' }, [
+          el('span', { className: 'text-xs font-bold text-amber-900', text: '🔍 Mintmark Identification Guide' }),
+          el('span', { className: 'text-[10px] font-semibold px-2 py-0.5 rounded bg-amber-100 text-amber-800', text: 'Unverified' })
+        ]),
+        el('p', { className: 'text-xs text-slate-600', text: item.mintmarkGuide.summary || 'Check coin for mintmark and select below:' }),
+        svgBox,
+        el('div', { className: 'flex flex-wrap gap-1.5 pt-1' }, mmOpts)
+      ])
+    );
+  }
+
+  const pendingErrors = (item.pendingErrors || []).filter(
+    (err) => !(item.confirmedErrors || []).some((c) => c.id === err.id) && !(item.dismissedErrors || []).includes(err.id)
+  );
+  for (const err of pendingErrors) {
+    const errSvg = err.svgDiagram ? el('div', { className: 'w-40 h-24 mx-auto coin-well rounded-xl p-2', svgMarkup: err.svgDiagram }) : null;
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2' }, [
+        el('div', { className: 'flex items-start justify-between gap-2' }, [
+          el('div', {}, [
+            el('span', { className: 'text-[10px] font-bold uppercase tracking-wider text-blue-700 bg-blue-50 px-2 py-0.5 rounded', text: 'Known Variety / Error Check' }),
+            el('h4', { className: 'font-bold text-xs text-slate-900 mt-1', text: err.name + (err.valuePremiumAud ? ' (' + err.valuePremiumAud + ')' : '') })
+          ]),
+          el('div', { className: 'flex gap-1.5 shrink-0' }, [
+            el('button', {
+              className: 'px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-bold',
+              text: '✓ Yes',
+              onclick: async () => {
+                const confirmedErrors = [...(item.confirmedErrors || []), err];
+                await saveCollectionItem({ ...item, confirmedErrors });
+                showToast('Added variety: ' + err.name);
+                renderApp();
+              }
+            }),
+            el('button', {
+              className: 'px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 border border-slate-200 text-xs font-semibold',
+              text: '✕ No',
+              onclick: async () => {
+                const dismissedErrors = [...(item.dismissedErrors || []), err.id];
+                await saveCollectionItem({ ...item, dismissedErrors });
+                showToast('Dismissed variety');
+                renderApp();
+              }
+            })
+          ])
+        ]),
+        el('p', { className: 'text-xs text-slate-600', text: err.description || '' }),
+        errSvg
+      ])
+    );
+  }
+
+  const manualErrInput = el('input', {
+    type: 'text',
+    placeholder: 'Add known error / variety (treated as fact)...',
+    className: 'flex-1 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-blue-500'
+  });
+
+  const confirmedPills = (item.confirmedErrors || []).length
+    ? (item.confirmedErrors || []).map((e) =>
+        el('span', { className: 'inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800 border border-emerald-200', text: '✓ ' + e.name })
+      )
+    : [el('span', { className: 'text-xs text-slate-400', text: 'None recorded' })];
+
+  root.appendChild(
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2' }, [
+      el('div', { className: 'text-xs font-bold text-slate-900', text: 'Confirmed Errors & Varieties' }),
+      el('div', { className: 'flex flex-wrap gap-1.5' }, confirmedPills),
+      el('div', { className: 'flex gap-1.5 pt-1' }, [
+        manualErrInput,
+        el('button', {
+          className: 'px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-bold',
+          text: '+ Add',
+          onclick: async () => {
+            const name = manualErrInput.value.trim();
+            if (!name) return;
+            const confirmedErrors = [...(item.confirmedErrors || []), { id: 'manual_' + Date.now(), name, description: 'Owner-confirmed variety' }];
+            await saveCollectionItem({ ...item, confirmedErrors });
+            showToast('Added variety: ' + name);
+            renderApp();
+          }
+        })
+      ])
+    ])
+  );
+
+  if (item.subItems && item.subItems.length) {
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2' }, [
+        el('div', { className: 'text-xs font-bold text-slate-900', text: 'Set Contents (' + item.subItems.length + ' Coins)' }),
+        el(
+          'div',
+          { className: 'divide-y divide-slate-100' },
+          item.subItems.map((sub) =>
+            el('div', { className: 'py-1.5 flex items-center justify-between text-xs' }, [
+              el('span', { className: 'text-slate-800 font-medium', text: sub.title }),
+              el('span', { className: 'text-slate-400', text: sub.denomination || '' })
+            ])
+          )
+        )
+      ])
+    );
+  }
+
+  const specialTextarea = el('textarea', {
+    rows: '2',
+    placeholder: 'e.g. Contemporary forgery, die crack through date, light cleaning...',
+    className: 'w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-900 focus:outline-none focus:border-blue-500',
+    text: item.specialDetails || '',
+    onchange: async (e) => { await saveCollectionItem({ ...item, specialDetails: e.target.value }); showToast('Saved special details'); renderApp(); }
+  });
+
+  const locInput = el('input', {
+    type: 'text', value: item.storageLocation || '',
+    placeholder: 'e.g. Safe Box 1, Album 2 Page 4...',
+    className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs text-slate-900 focus:outline-none focus:border-blue-500',
+    onchange: async (e) => { await saveCollectionItem({ ...item, storageLocation: e.target.value }); showToast('Saved location'); renderApp(); }
+  });
+
+  const soldCheckbox = el('input', {
+    type: 'checkbox', checked: Boolean(item.isSold),
+    className: 'w-5 h-5 accent-slate-900 rounded cursor-pointer',
+    onchange: async (e) => {
+      await saveCollectionItem({ ...item, isSold: e.target.checked });
+      showToast(e.target.checked ? 'Marked as Sold (excluded from active & AU counts)' : 'Restored to active collection');
+      renderApp();
+    }
+  });
+
+  root.appendChild(
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-3' }, [
+      el('label', { className: 'block' }, [
+        el('span', { className: 'text-[11px] font-semibold text-slate-600 block mb-1', text: 'Special Details (Error description, Forgery status, Notes — used by AI)' }),
+        specialTextarea
+      ]),
+      el('label', { className: 'block' }, [
+        el('span', { className: 'text-[11px] font-semibold text-slate-600 block mb-1', text: 'Storage Location' }),
+        locInput
+      ]),
+      el('div', { className: 'flex items-center justify-between pt-2 border-t border-slate-100' }, [
+        el('div', {}, [
+          el('div', { className: 'text-xs font-bold text-slate-900', text: 'Mark as Sold' }),
+          el('div', { className: 'text-[10px] text-slate-500', text: 'Hides from default lists & excludes from AU checklist counts' })
+        ]),
+        soldCheckbox
+      ])
+    ])
+  );
+
+  return root;
+}
+
+async function addSideOrExtraPhoto(uuid, target, e) {
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  const raw = await fileToDataUrl(file);
+  e.target.value = '';
+  const item = await db.items.where('uuid').equals(uuid).first();
+  if (!item) return;
+  const isCoin = item.category === 'coin' || item.category === 'trade_coin';
+  const shape = target === 'extra' ? 'rect' : isCoin ? 'coin' : 'rect';
+  const tier = isCoin ? 'coin' : 'banknote_or_set';
+  const cropped = await openInteractiveCropper(raw, shape, tier);
+  if (!cropped) return;
+  if (target === 'back') await saveCollectionItem({ ...item, backImage: cropped });
+  else await saveCollectionItem({ ...item, extraImages: [...(item.extraImages || []), cropped] });
+  showToast('Photo added');
+  renderApp();
+}
+
+async function runUnifiedRegradeAndReprice(uuid) {
+  const item = await db.items.where('uuid').equals(uuid).first();
+  if (!item) return;
+  try {
+    showToast('Re-grading & re-pricing with Google AI...', 10000);
+    const res = await aiRegradeAndRepriceItem(item);
+    await saveCollectionItem({
+      ...item,
+      grade: res.grade || item.grade,
+      mintage: res.mintage || item.mintage,
+      rarity: res.rarity || item.rarity,
+      goldBullionAud: Number(res.goldBullionAud) || 0,
+      silverBullionAud: Number(res.silverBullionAud) || 0,
+      bullionAud: Number(res.bullionAud) || 0,
+      valueAud: Number(res.valueAud) || item.valueAud,
+      notes: res.notes || item.notes
+    });
+    showToast('Updated: ' + res.grade + ' • ' + formatMoney(res.valueAud));
+    renderApp();
+  } catch (err) {
+    showToast(err.message || 'AI re-grade failed.');
+  }
+}
+// ============================================================================
+// BLOCK 10 OF 14: AU List Checklist Helpers & Grouping
 // ============================================================================
 
 async function getLiveAuChecklist() {
@@ -1529,10 +1569,8 @@ async function renderChecklistView() {
       const aOwned = ownedByKey[a.key] || [];
       const bOwned = ownedByKey[b.key] || [];
       switch (APP_STATE.auSort) {
-        case 'have_first':
-          return (bOwned.length > 0 ? 1 : 0) - (aOwned.length > 0 ? 1 : 0);
-        case 'needed_first':
-          return (aOwned.length > 0 ? 1 : 0) - (bOwned.length > 0 ? 1 : 0);
+        case 'have_first': return (bOwned.length > 0 ? 1 : 0) - (aOwned.length > 0 ? 1 : 0);
+        case 'needed_first': return (aOwned.length > 0 ? 1 : 0) - (bOwned.length > 0 ? 1 : 0);
         case 'cost_desc': {
           const ac = aOwned.length ? 0 : Number(a.priceAud || a.defaultPriceAud || 0);
           const bc = bOwned.length ? 0 : Number(b.priceAud || b.defaultPriceAud || 0);
@@ -1544,14 +1582,15 @@ async function renderChecklistView() {
           return bv - av;
         }
         default:
-          if (APP_STATE.auGroupMode === 'year') {
-            return denomOrder.indexOf(a.denomination) - denomOrder.indexOf(b.denomination);
-          }
+          if (APP_STATE.auGroupMode === 'year') return denomOrder.indexOf(a.denomination) - denomOrder.indexOf(b.denomination);
           return (parseInt(a.year, 10) || 0) - (parseInt(b.year, 10) || 0);
       }
     });
     return copy;
   };
+// ============================================================================
+// BLOCK 11 OF 14: AU List Grouping, Row Cards & Refresh Prices Handler
+// ============================================================================
 
   const groups = [];
   if (APP_STATE.auGroupMode === 'denomination') {
@@ -1669,690 +1708,739 @@ async function renderChecklistView() {
       ]
     );
   };
-const root = el('div', { className: 'space-y-2.5 pb-4' }, [
-el('div', { className: 'grid grid-cols-2 bg-white p-1 rounded-xl border border-slate-200 shadow-xs text-xs font-semibold' }, [
-el('button', {
-className: 'py-1.5 rounded-lg transition ' + (APP_STATE.auSystem === 'Decimal' ? 'bg-slate-900 text-white' : 'text-slate-600'),
-text: 'Decimal (1966–Now)',
-onclick: () => { APP_STATE.auSystem = 'Decimal'; renderApp(); }
-}),
-el('button', {
-className: 'py-1.5 rounded-lg transition ' + (APP_STATE.auSystem === 'PreDecimal' ? 'bg-slate-900 text-white' : 'text-slate-600'),
-text: 'Pre-Decimal (1910–64)',
-onclick: () => { APP_STATE.auSystem = 'PreDecimal'; renderApp(); }
-})
-]),
-el('div', { className: 'relative' }, [
-el('input', {
-type: 'search',
-value: APP_STATE.auSearch,
-placeholder: 'Search AU coins, years, mintmarks, errors...',
-className: 'w-full bg-white border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 shadow-xs focus:outline-none focus:border-blue-500',
-oninput: (e) => { APP_STATE.auSearch = e.target.value; renderApp(); }
-}),
-el('span', { className: 'absolute left-2.5 top-2 text-slate-400 text-xs', text: '🔍' })
-]),
-el('div', { className: 'flex items-center justify-between gap-1.5' }, [
-el(
-'div',
-{ className: 'flex gap-1' },
-['all', 'have', 'needed'].map((st) =>
-el('button', {
-className:
-'px-2.5 py-1 rounded-lg text-[11px] font-semibold border capitalize ' +
-(APP_STATE.auStatusFilter === st ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'),
-text: st,
-onclick: () => { APP_STATE.auStatusFilter = st; renderApp(); }
-})
-)
-),
-el('button', {
-className: 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-blue-600 shadow-xs active:bg-blue-50',
-text: '↻ Refresh Prices',
-onclick: refreshAuChecklistPricesAndNew
-})
-]),
-el('div', { className: 'grid grid-cols-2 gap-1.5' }, [
-el(
-'select',
-{
-className: 'bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs',
-onchange: (e) => { APP_STATE.auGroupMode = e.target.value; renderApp(); }
-},
-[
-el('option', { value: 'denomination', selected: APP_STATE.auGroupMode === 'denomination', text: 'Group: By Denomination' }),
-el('option', { value: 'year', selected: APP_STATE.auGroupMode === 'year', text: 'Group: By Year' })
-]
-),
-el(
-'select',
-{
-className: 'bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs',
-onchange: (e) => { APP_STATE.auSort = e.target.value; renderApp(); }
-},
-[
-el('option', { value: 'default', selected: APP_STATE.auSort === 'default', text: 'Sort: Default Order' }),
-el('option', { value: 'have_first', selected: APP_STATE.auSort === 'have_first', text: 'Sort: Have First' }),
-el('option', { value: 'needed_first', selected: APP_STATE.auSort === 'needed_first', text: 'Sort: Needed First' }),
-el('option', { value: 'cost_desc', selected: APP_STATE.auSort === 'cost_desc', text: 'Sort: Purchase Cost' }),
-el('option', { value: 'value_desc', selected: APP_STATE.auSort === 'value_desc', text: 'Sort: Owned Value' })
-]
-)
-])
-]);
-const groupsWrap = el(
-'div',
-{ className: 'space-y-4 pt-1' },
-groups.map((g) =>
-el('div', { className: 'space-y-2' }, [
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-2.5 shadow-xs' }, [
-g.headerSvg ? el('img', { src: g.headerSvg, className: 'w-10 h-10 shrink-0 rounded-full' }) : null,
-el('div', { className: 'min-w-0' }, [
-el('div', { className: 'font-bold text-xs text-slate-900 truncate', text: g.headerTitle }),
-el('div', { className: 'text-[11px] text-slate-500', text: g.headerSub })
-])
-]),
-el('div', { className: 'space-y-2' }, g.items.map(buildChecklistRowNode))
-])
-)
-);
-root.appendChild(groupsWrap);
-return root;
+// ============================================================================
+// BLOCK 12 OF 15: AU List Controls, Refresh Handler & Needed/Stock Drill-Downs
+// ============================================================================
+
+  const root = el('div', { className: 'space-y-2.5 pb-4' }, [
+    el('div', { className: 'grid grid-cols-2 bg-white p-1 rounded-xl border border-slate-200 shadow-xs text-xs font-semibold' }, [
+      el('button', {
+        className: 'py-1.5 rounded-lg transition ' + (APP_STATE.auSystem === 'Decimal' ? 'bg-slate-900 text-white' : 'text-slate-600'),
+        text: 'Decimal (1966–Now)',
+        onclick: () => { APP_STATE.auSystem = 'Decimal'; renderApp(); }
+      }),
+      el('button', {
+        className: 'py-1.5 rounded-lg transition ' + (APP_STATE.auSystem === 'PreDecimal' ? 'bg-slate-900 text-white' : 'text-slate-600'),
+        text: 'Pre-Decimal (1910–64)',
+        onclick: () => { APP_STATE.auSystem = 'PreDecimal'; renderApp(); }
+      })
+    ]),
+    el('div', { className: 'relative' }, [
+      el('input', {
+        type: 'search', value: APP_STATE.auSearch,
+        placeholder: 'Search AU coins, years, mintmarks, errors...',
+        className: 'w-full bg-white border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 shadow-xs focus:outline-none focus:border-blue-500',
+        oninput: (e) => { APP_STATE.auSearch = e.target.value; renderApp(); }
+      }),
+      el('span', { className: 'absolute left-2.5 top-2 text-slate-400 text-xs', text: '🔍' })
+    ]),
+    el('div', { className: 'flex items-center justify-between gap-1.5' }, [
+      el(
+        'div',
+        { className: 'flex gap-1' },
+        ['all', 'have', 'needed'].map((st) =>
+          el('button', {
+            className:
+              'px-2.5 py-1 rounded-lg text-[11px] font-semibold border capitalize ' +
+              (APP_STATE.auStatusFilter === st ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'),
+            text: st,
+            onclick: () => { APP_STATE.auStatusFilter = st; renderApp(); }
+          })
+        )
+      ),
+      el('button', {
+        className: 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-blue-600 shadow-xs active:bg-blue-50',
+        text: '↻ Refresh Prices',
+        onclick: refreshAuChecklistPricesAndNew
+      })
+    ]),
+    el('div', { className: 'grid grid-cols-2 gap-1.5' }, [
+      el(
+        'select',
+        {
+          className: 'bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs',
+          onchange: (e) => { APP_STATE.auGroupMode = e.target.value; renderApp(); }
+        },
+        [
+          el('option', { value: 'denomination', selected: APP_STATE.auGroupMode === 'denomination', text: 'Group: By Denomination' }),
+          el('option', { value: 'year', selected: APP_STATE.auGroupMode === 'year', text: 'Group: By Year' })
+        ]
+      ),
+      el(
+        'select',
+        {
+          className: 'bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs',
+          onchange: (e) => { APP_STATE.auSort = e.target.value; renderApp(); }
+        },
+        [
+          el('option', { value: 'default', selected: APP_STATE.auSort === 'default', text: 'Sort: Default Order' }),
+          el('option', { value: 'have_first', selected: APP_STATE.auSort === 'have_first', text: 'Sort: Have First' }),
+          el('option', { value: 'needed_first', selected: APP_STATE.auSort === 'needed_first', text: 'Sort: Needed First' }),
+          el('option', { value: 'cost_desc', selected: APP_STATE.auSort === 'cost_desc', text: 'Sort: Purchase Cost' }),
+          el('option', { value: 'value_desc', selected: APP_STATE.auSort === 'value_desc', text: 'Sort: Owned Value' })
+        ]
+      )
+    ])
+  ]);
+
+  const groupsWrap = el(
+    'div',
+    { className: 'space-y-4 pt-1' },
+    groups.map((g) =>
+      el('div', { className: 'space-y-2' }, [
+        el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-2.5 shadow-xs' }, [
+          g.headerSvg ? el('img', { src: g.headerSvg, className: 'w-10 h-10 shrink-0 rounded-full' }) : null,
+          el('div', { className: 'min-w-0' }, [
+            el('div', { className: 'font-bold text-xs text-slate-900 truncate', text: g.headerTitle }),
+            el('div', { className: 'text-[11px] text-slate-500', text: g.headerSub })
+          ])
+        ]),
+        el('div', { className: 'space-y-2' }, g.items.map(buildChecklistRowNode))
+      ])
+    )
+  );
+
+  root.appendChild(groupsWrap);
+  return root;
 }
+// ============================================================================
+// BLOCK 13 OF 16: Refresh Prices Handler, Needed Reference & My Stock Screens
+// ============================================================================
+
 async function refreshAuChecklistPricesAndNew() {
-try {
-const allCatalog = await getLiveAuChecklist();
-const activeItems = (await db.items.toArray()).filter((i) => !i.isSold);
-const ownedByKey = matchActiveOwnedForChecklist(activeItems, allCatalog);
-const unowned = allCatalog.filter((e) => e.system === APP_STATE.auSystem && !(ownedByKey[e.key] && ownedByKey[e.key].length));
-const { priceUpdates, newEntries } = await aiRefreshChecklistAndDiscoverNew(
-unowned,
-allCatalog.map((c) => c.key),
-(msg) => showToast(msg, 12000)
-);
-const now = new Date().toISOString();
-for (const u of priceUpdates) {
-const existing = await db.auChecklist.get(u.key);
-if (existing) {
-await db.auChecklist.put({
-...existing,
-priceAud: Number(u.priceAud) || existing.priceAud,
-uncPriceAud: Number(u.uncPriceAud) || existing.uncPriceAud,
-updatedAt: now
-});
+  try {
+    const allCatalog = await getLiveAuChecklist();
+    const activeItems = (await db.items.toArray()).filter((i) => !i.isSold);
+    const ownedByKey = matchActiveOwnedForChecklist(activeItems, allCatalog);
+    const unowned = allCatalog.filter((e) => e.system === APP_STATE.auSystem && !(ownedByKey[e.key] && ownedByKey[e.key].length));
+
+    const { priceUpdates, newEntries } = await aiRefreshChecklistAndDiscoverNew(
+      unowned,
+      allCatalog.map((c) => c.key),
+      (msg) => showToast(msg, 12000)
+    );
+
+    const now = new Date().toISOString();
+    for (const u of priceUpdates) {
+      const existing = await db.auChecklist.get(u.key);
+      if (existing) {
+        await db.auChecklist.put({
+          ...existing,
+          priceAud: Number(u.priceAud) || existing.priceAud,
+          uncPriceAud: Number(u.uncPriceAud) || existing.uncPriceAud,
+          updatedAt: now
+        });
+      }
+    }
+
+    for (const ne of newEntries) {
+      const img = typeof buildCoinSvg === 'function' ? buildCoinSvg({ denom: ne.denomination, label: ne.year, sub: ne.shortLabel, badge: 'NEW' }) : '';
+      await db.auChecklist.put({
+        ...ne,
+        priceAud: Number(ne.defaultPriceAud) || 5,
+        uncPriceAud: Math.round((Number(ne.defaultPriceAud) || 5) * 2.5),
+        image: img,
+        updatedAt: now
+      });
+    }
+
+    showToast('Updated ' + priceUpdates.length + ' prices' + (newEntries.length ? ' & added ' + newEntries.length + ' new issue(s)' : '') + '!');
+    renderApp();
+  } catch (err) {
+    showToast(err.message || 'Refresh failed.');
+  }
 }
-}
-for (const ne of newEntries) {
-const img = typeof buildCoinSvg === 'function' ? buildCoinSvg({ denom: ne.denomination, label: ne.year, sub: ne.shortLabel, badge: 'NEW' }) : '';
-await db.auChecklist.put({
-...ne,
-priceAud: Number(ne.defaultPriceAud) || 5,
-uncPriceAud: Math.round((Number(ne.defaultPriceAud) || 5) * 2.5),
-image: img,
-updatedAt: now
-});
-}
-showToast('Updated ' + priceUpdates.length + ' prices' + (newEntries.length ? ' & added ' + newEntries.length + ' new issue(s)' : '') + '!');
-renderApp();
-} catch (err) {
-showToast(err.message || 'Refresh failed.');
-}
-}
+
 async function renderAuNeededDetailView(key) {
-const entry = (db.auChecklist ? await db.auChecklist.get(key) : null) || AU_CATALOG_MAP[key];
-if (!entry) return el('div', { className: 'bg-white rounded-2xl p-6 text-center text-xs text-slate-500', text: 'Coin reference not found.' });
-const isSpecial = entry.isDistinctDesign || entry.entryType !== 'standard';
-const midCost = entry.priceAud || entry.defaultPriceAud || 2;
-const uncCost = entry.uncPriceAud || Math.round(midCost * 2.5);
-const heroBox = el(
-'div',
-{
-className: 'relative coin-well rounded-2xl p-5 flex flex-col items-center justify-center border border-slate-700 shadow-sm ' + (isSpecial ? 'cursor-pointer' : ''),
-onclick: () => { if (isSpecial) openPhotoInspector(entry.image, entry.label); }
-},
-[
-entry.entryType === 'error'
-? el('span', { className: 'absolute top-3 left-3 text-[10px] font-bold px-2 py-0.5 rounded bg-rose-600 text-white', text: 'Error Variety' })
-: entry.entryType === 'commemorative'
-? el('span', { className: 'absolute top-3 left-3 text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white', text: 'Commemorative' })
-: null,
-isSpecial
-? el('span', { className: 'absolute top-3 right-3 text-xs bg-black/50 text-white w-7 h-7 rounded-full flex items-center justify-center', text: '🔍' })
-: null,
-el('img', { src: entry.image, className: 'w-40 h-40 coin-circle shadow-lg' }),
-el('span', { className: 'text-[11px] text-slate-400 mt-2.5', text: isSpecial ? 'Tap image for full-width zoom' : 'Standard Circulated Design' })
-]
-);
-const specsChildren = [
-el('div', { className: 'flex items-start justify-between gap-2' }, [
-el('div', {}, [
-el('h2', { className: 'font-bold text-base text-slate-900', text: entry.label }),
-el('p', { className: 'text-xs text-slate-500', text: 'Australian ' + entry.system + ' • ' + entry.denomination + ' • Date: ' + entry.year })
-]),
-el('button', {
-className: 'shrink-0 text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-200 px-2.5 py-1.5 rounded-xl',
-text: '✨ AI Specs',
-onclick: () => fetchAiDetailsForNeededCoin(entry.key)
-})
-]),
-el('div', { className: 'grid grid-cols-2 gap-2 text-xs pt-1' }, [
-el('div', { className: 'bg-slate-50 p-2.5 rounded-xl border border-slate-100' }, [
-el('span', { className: 'text-slate-400 block text-[10px]', text: 'Mintage' }),
-el('b', { className: 'text-slate-900', text: entry.mintage || 'Tap AI Specs to fetch' })
-]),
-el('div', { className: 'bg-slate-50 p-2.5 rounded-xl border border-slate-100' }, [
-el('span', { className: 'text-slate-400 block text-[10px]', text: 'Mintmark' }),
-el('b', { className: 'text-slate-900', text: entry.mintmark || 'None' })
-])
-])
-];
-if (entry.composition) specsChildren.push(el('div', { className: 'text-xs text-slate-600' }, [el('b', { text: 'Composition: ' }), entry.composition]));
-if (entry.designer) specsChildren.push(el('div', { className: 'text-xs text-slate-600' }, [el('b', { text: 'Designer: ' }), entry.designer]));
-const root = el('div', { className: 'space-y-3 pb-4' }, [
-heroBox,
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, specsChildren),
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs' }, [
-el('div', { className: 'text-xs font-bold text-slate-900 mb-2', text: 'Estimated Purchase Cost' }),
-el('div', { className: 'grid grid-cols-2 gap-2.5' }, [
-el('div', { className: 'bg-slate-50 rounded-xl p-3 border border-slate-100 text-center' }, [
-el('div', { className: 'text-[10px] font-semibold text-slate-500 uppercase', text: 'Mid-Grade (VF–EF)' }),
-el('div', { className: 'text-lg font-extrabold text-amber-600 mt-0.5', text: formatMoney(midCost) })
-]),
-el('div', { className: 'bg-slate-50 rounded-xl p-3 border border-slate-100 text-center' }, [
-el('div', { className: 'text-[10px] font-semibold text-slate-500 uppercase', text: 'Uncirculated (UNC)' }),
-el('div', { className: 'text-lg font-extrabold text-slate-900 mt-0.5', text: formatMoney(uncCost) })
-])
-])
-])
-]);
-if (entry.howToSpot) {
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, [
-el('div', { className: 'text-xs font-bold text-slate-900', text: '👁️ Identification & Error Guide' }),
-el('p', { className: 'text-xs text-slate-600 leading-relaxed', text: entry.howToSpot }),
-entry.svgVisual ? el('div', { className: 'w-44 h-44 mx-auto coin-well rounded-2xl p-2', svgMarkup: entry.svgVisual }) : null
-])
-);
+  const entry = (db.auChecklist ? await db.auChecklist.get(key) : null) || AU_CATALOG_MAP[key];
+  if (!entry) return el('div', { className: 'bg-white rounded-2xl p-6 text-center text-xs text-slate-500', text: 'Coin reference not found.' });
+
+  const isSpecial = entry.isDistinctDesign || entry.entryType !== 'standard';
+  const midCost = entry.priceAud || entry.defaultPriceAud || 2;
+  const uncCost = entry.uncPriceAud || Math.round(midCost * 2.5);
+
+  const heroBox = el(
+    'div',
+    {
+      className: 'relative coin-well rounded-2xl p-5 flex flex-col items-center justify-center border border-slate-700 shadow-sm ' + (isSpecial ? 'cursor-pointer' : ''),
+      onclick: () => { if (isSpecial) openPhotoInspector(entry.image, entry.label); }
+    },
+    [
+      entry.entryType === 'error'
+        ? el('span', { className: 'absolute top-3 left-3 text-[10px] font-bold px-2 py-0.5 rounded bg-rose-600 text-white', text: 'Error Variety' })
+        : entry.entryType === 'commemorative'
+        ? el('span', { className: 'absolute top-3 left-3 text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white', text: 'Commemorative' })
+        : null,
+      isSpecial
+        ? el('span', { className: 'absolute top-3 right-3 text-xs bg-black/50 text-white w-7 h-7 rounded-full flex items-center justify-center', text: '🔍' })
+        : null,
+      el('img', { src: entry.image, className: 'w-40 h-40 coin-circle shadow-lg' }),
+      el('span', { className: 'text-[11px] text-slate-400 mt-2.5', text: isSpecial ? 'Tap image for full-width zoom' : 'Standard Circulated Design' })
+    ]
+  );
+
+  const specsChildren = [
+    el('div', { className: 'flex items-start justify-between gap-2' }, [
+      el('div', {}, [
+        el('h2', { className: 'font-bold text-base text-slate-900', text: entry.label }),
+        el('p', { className: 'text-xs text-slate-500', text: 'Australian ' + entry.system + ' • ' + entry.denomination + ' • Date: ' + entry.year })
+      ]),
+      el('button', {
+        className: 'shrink-0 text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-200 px-2.5 py-1.5 rounded-xl',
+        text: '✨ AI Specs',
+        onclick: () => fetchAiDetailsForNeededCoin(entry.key)
+      })
+    ]),
+    el('div', { className: 'grid grid-cols-2 gap-2 text-xs pt-1' }, [
+      el('div', { className: 'bg-slate-50 p-2.5 rounded-xl border border-slate-100' }, [
+        el('span', { className: 'text-slate-400 block text-[10px]', text: 'Mintage' }),
+        el('b', { className: 'text-slate-900', text: entry.mintage || 'Tap AI Specs to fetch' })
+      ]),
+      el('div', { className: 'bg-slate-50 p-2.5 rounded-xl border border-slate-100' }, [
+        el('span', { className: 'text-slate-400 block text-[10px]', text: 'Mintmark' }),
+        el('b', { className: 'text-slate-900', text: entry.mintmark || 'None' })
+      ])
+    ])
+  ];
+
+  if (entry.composition) specsChildren.push(el('div', { className: 'text-xs text-slate-600' }, [el('b', { text: 'Composition: ' }), entry.composition]));
+  if (entry.designer) specsChildren.push(el('div', { className: 'text-xs text-slate-600' }, [el('b', { text: 'Designer: ' }), entry.designer]));
+// ============================================================================
+// BLOCK 14 OF 16: Needed Reference Costing, My Stock & Stats Melt Donut Chart
+// ============================================================================
+
+  const root = el('div', { className: 'space-y-3 pb-4' }, [
+    heroBox,
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, specsChildren),
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs' }, [
+      el('div', { className: 'text-xs font-bold text-slate-900 mb-2', text: 'Estimated Purchase Cost' }),
+      el('div', { className: 'grid grid-cols-2 gap-2.5' }, [
+        el('div', { className: 'bg-slate-50 rounded-xl p-3 border border-slate-100 text-center' }, [
+          el('div', { className: 'text-[10px] font-semibold text-slate-500 uppercase', text: 'Mid-Grade (VF–EF)' }),
+          el('div', { className: 'text-lg font-extrabold text-amber-600 mt-0.5', text: formatMoney(midCost) })
+        ]),
+        el('div', { className: 'bg-slate-50 rounded-xl p-3 border border-slate-100 text-center' }, [
+          el('div', { className: 'text-[10px] font-semibold text-slate-500 uppercase', text: 'Uncirculated (UNC)' }),
+          el('div', { className: 'text-lg font-extrabold text-slate-900 mt-0.5', text: formatMoney(uncCost) })
+        ])
+      ])
+    ])
+  ]);
+
+  if (entry.howToSpot) {
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, [
+        el('div', { className: 'text-xs font-bold text-slate-900', text: '👁️ Identification & Error Guide' }),
+        el('p', { className: 'text-xs text-slate-600 leading-relaxed', text: entry.howToSpot }),
+        entry.svgVisual ? el('div', { className: 'w-44 h-44 mx-auto coin-well rounded-2xl p-2', svgMarkup: entry.svgVisual }) : null
+      ])
+    );
+  }
+  return root;
 }
-return root;
-}
+
 async function fetchAiDetailsForNeededCoin(key) {
-const entry = (db.auChecklist ? await db.auChecklist.get(key) : null) || AU_CATALOG_MAP[key];
-if (!entry) return;
-try {
-showToast('Fetching mintage, specs & rough costing from Google AI...', 8000);
-const info = await aiFetchNeededCoinSpecs(entry);
-if (db.auChecklist) {
-await db.auChecklist.put({
-...entry,
-mintage: info.mintage || entry.mintage,
-composition: info.composition || entry.composition,
-designer: info.designer || entry.designer,
-priceAud: Number(info.midGradeAud) || entry.priceAud,
-uncPriceAud: Number(info.uncGradeAud) || entry.uncPriceAud,
-howToSpot: info.howToSpot || entry.howToSpot,
-svgVisual: info.svgVisual || entry.svgVisual,
-updatedAt: new Date().toISOString()
-});
+  const entry = (db.auChecklist ? await db.auChecklist.get(key) : null) || AU_CATALOG_MAP[key];
+  if (!entry) return;
+  try {
+    showToast('Fetching mintage, specs & rough costing from Google AI...', 8000);
+    const info = await aiFetchNeededCoinSpecs(entry);
+    if (db.auChecklist) {
+      await db.auChecklist.put({
+        ...entry,
+        mintage: info.mintage || entry.mintage,
+        composition: info.composition || entry.composition,
+        designer: info.designer || entry.designer,
+        priceAud: Number(info.midGradeAud) || entry.priceAud,
+        uncPriceAud: Number(info.uncGradeAud) || entry.uncPriceAud,
+        howToSpot: info.howToSpot || entry.howToSpot,
+        svgVisual: info.svgVisual || entry.svgVisual,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    showToast('Reference specs updated!');
+    renderApp();
+  } catch (err) {
+    showToast(err.message || 'Failed to fetch AI specs.');
+  }
 }
-showToast('Reference specs updated!');
-renderApp();
-} catch (err) {
-showToast(err.message || 'Failed to fetch AI specs.');
-}
-}
+
 async function renderAuStockView(key) {
-const allCatalog = await getLiveAuChecklist();
-const entry = allCatalog.find((e) => e.key === key);
-const activeItems = (await db.items.toArray()).filter((i) => !i.isSold);
-const ownedByKey = matchActiveOwnedForChecklist(activeItems, allCatalog);
-const stock = ownedByKey[key] || [];
-const totalVal = stock.reduce((acc, i) => acc + (Number(i.valueAud) || 0), 0);
-return el('div', { className: 'space-y-3 pb-4' }, [
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, [
-el('h2', { className: 'font-bold text-sm text-slate-900 truncate', text: (entry ? entry.label : key) + ' • My Stock' }),
-el('div', { className: 'grid grid-cols-2 gap-2' }, [
-el('div', { className: 'bg-amber-50/70 border border-amber-200/80 rounded-xl px-3 py-2 text-xs font-bold text-amber-900', text: 'Owned: ' + stock.length + ' Coin(s)' }),
-el('div', { className: 'bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2 text-xs font-bold text-blue-900', text: 'Total Value: ' + formatMoney(totalVal) })
-]),
-el('div', { className: 'flex items-center justify-between pt-0.5' }, [
-el('button', {
-className: 'px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700',
-text: APP_STATE.colShowPhotos ? '🖼️ Photos On' : '☰ Compact',
-onclick: () => { APP_STATE.colShowPhotos = !APP_STATE.colShowPhotos; renderApp(); }
-}),
-el('button', {
-className: 'text-xs font-semibold text-blue-600',
-text: 'View Reference Specs ›',
-onclick: () => pushView({ screen: 'auNeeded', key })
-})
-])
-]),
-el('div', { className: 'space-y-2' }, stock.map((item) => buildCollectionItemRowNode(item, APP_STATE.colShowPhotos)))
-]);
+  const allCatalog = await getLiveAuChecklist();
+  const entry = allCatalog.find((e) => e.key === key);
+  const activeItems = (await db.items.toArray()).filter((i) => !i.isSold);
+  const ownedByKey = matchActiveOwnedForChecklist(activeItems, allCatalog);
+  const stock = ownedByKey[key] || [];
+  const totalVal = stock.reduce((acc, i) => acc + (Number(i.valueAud) || 0), 0);
+
+  return el('div', { className: 'space-y-3 pb-4' }, [
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, [
+      el('h2', { className: 'font-bold text-sm text-slate-900 truncate', text: (entry ? entry.label : key) + ' • My Stock' }),
+      el('div', { className: 'grid grid-cols-2 gap-2' }, [
+        el('div', { className: 'bg-amber-50/70 border border-amber-200/80 rounded-xl px-3 py-2 text-xs font-bold text-amber-900', text: 'Owned: ' + stock.length + ' Coin(s)' }),
+        el('div', { className: 'bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2 text-xs font-bold text-blue-900', text: 'Total Value: ' + formatMoney(totalVal) })
+      ]),
+      el('div', { className: 'flex items-center justify-between pt-0.5' }, [
+        el('button', {
+          className: 'px-2.5 py-1 rounded-lg bg-slate-100 text-xs font-semibold text-slate-700',
+          text: APP_STATE.colShowPhotos ? '🖼️ Photos On' : '☰ Compact',
+          onclick: () => { APP_STATE.colShowPhotos = !APP_STATE.colShowPhotos; renderApp(); }
+        }),
+        el('button', {
+          className: 'text-xs font-semibold text-blue-600',
+          text: 'View Reference Specs ›',
+          onclick: () => pushView({ screen: 'auNeeded', key })
+        })
+      ])
+    ]),
+    el('div', { className: 'space-y-2' }, stock.map((item) => buildCollectionItemRowNode(item, APP_STATE.colShowPhotos)))
+  ]);
 }
+// ============================================================================
+// BLOCK 15 OF 17: Stats & Analytics View (Split Gold/Silver Donut & Top Lists)
+// ============================================================================
+
 async function renderStatsView() {
-const allItems = await db.items.toArray();
-const filtered = applyCollectionQuery(allItems, APP_STATE.statsFilters, '', 'value_desc');
-let totalValue = 0;
-let goldMelt = 0;
-let silverMelt = 0;
-for (const it of filtered) {
-const val = Number(it.valueAud) || 0;
-const g = Number(it.goldBullionAud) || 0;
-const s = Number(it.silverBullionAud) || 0;
-const fallbackMelt = Number(it.bullionAud) || 0;
-totalValue += val;
-if (g > 0 || s > 0) {
-goldMelt += g;
-silverMelt += s;
-} else if (fallbackMelt > 0) {
-if ((it.metal || '').toLowerCase().includes('gold')) goldMelt += fallbackMelt;
-else silverMelt += fallbackMelt;
+  const allItems = await db.items.toArray();
+  const filtered = applyCollectionQuery(allItems, APP_STATE.statsFilters, '', 'value_desc');
+
+  let totalValue = 0;
+  let goldMelt = 0;
+  let silverMelt = 0;
+
+  for (const it of filtered) {
+    const val = Number(it.valueAud) || 0;
+    const g = Number(it.goldBullionAud) || 0;
+    const s = Number(it.silverBullionAud) || 0;
+    const fallbackMelt = Number(it.bullionAud) || 0;
+
+    totalValue += val;
+    if (g > 0 || s > 0) {
+      goldMelt += g;
+      silverMelt += s;
+    } else if (fallbackMelt > 0) {
+      if ((it.metal || '').toLowerCase().includes('gold')) goldMelt += fallbackMelt;
+      else silverMelt += fallbackMelt;
+    }
+  }
+
+  const totalMelt = goldMelt + silverMelt;
+  const numismaticPrem = Math.max(0, totalValue - totalMelt);
+  const denom = Math.max(1, totalValue);
+
+  const goldPct = Math.round((goldMelt / denom) * 100);
+  const silverPct = Math.round((silverMelt / denom) * 100);
+  const numisPct = Math.max(0, 100 - goldPct - silverPct);
+
+  const C = 251.3;
+  const goldLen = (goldMelt / denom) * C;
+  const silverLen = (silverMelt / denom) * C;
+  const numisLen = Math.max(0, C - goldLen - silverLen);
+
+  const donutSvg =
+    '<svg viewBox="0 0 100 100" class="w-full h-full -rotate-90">' +
+    '<circle cx="50" cy="50" r="40" fill="none" stroke="#E2E8F0" stroke-width="14" />' +
+    '<circle cx="50" cy="50" r="40" fill="none" stroke="#D97706" stroke-width="14" stroke-dasharray="' + goldLen + ' ' + C + '" stroke-dashoffset="0" />' +
+    '<circle cx="50" cy="50" r="40" fill="none" stroke="#94A3B8" stroke-width="14" stroke-dasharray="' + silverLen + ' ' + C + '" stroke-dashoffset="' + -goldLen + '" />' +
+    '<circle cx="50" cy="50" r="40" fill="none" stroke="#1E3A8A" stroke-width="14" stroke-dasharray="' + numisLen + ' ' + C + '" stroke-dashoffset="' + -(goldLen + silverLen) + '" />' +
+    '</svg>';
+
+  const ranked = filtered
+    .map((it) => {
+      const val = Number(it.valueAud) || 0;
+      const melt = (Number(it.goldBullionAud) || 0) + (Number(it.silverBullionAud) || 0) || Number(it.bullionAud) || 0;
+      const colPrem = Math.max(0, val - melt);
+      const metric =
+        APP_STATE.topTabMetric === 'bullion'
+          ? melt
+          : APP_STATE.topTabMetric === 'numismatic'
+          ? val
+          : APP_STATE.topTabMetric === 'collection'
+          ? colPrem
+          : Math.max(val, melt);
+      return { item: it, metric };
+    })
+    .sort((a, b) => b.metric - a.metric)
+    .slice(0, APP_STATE.topLimit);
+
+  const hasQuickAu = APP_STATE.statsFilters.countries.includes('Australia');
+  const hasQuickGold = APP_STATE.statsFilters.metals.includes('Gold');
+  const hasQuickSilver = APP_STATE.statsFilters.metals.includes('Silver');
+
+  const toggleQuick = (group, val) => {
+    const arr = APP_STATE.statsFilters[group] || [];
+    const idx = arr.indexOf(val);
+    if (idx >= 0) arr.splice(idx, 1);
+    else arr.push(val);
+    APP_STATE.statsFilters[group] = arr;
+    renderApp();
+  };
+
+  return el('div', { className: 'space-y-3 pb-4' }, [
+    el('div', { className: 'flex items-center gap-1.5 overflow-x-auto no-scrollbar' }, [
+      el('button', {
+        className: 'px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0 ' + (hasQuickAu ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'),
+        text: 'Australia',
+        onclick: () => toggleQuick('countries', 'Australia')
+      }),
+      el('button', {
+        className: 'px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0 ' + (hasQuickGold ? 'bg-amber-500 text-slate-950 border-amber-500' : 'bg-white text-slate-700 border-slate-200'),
+        text: 'Gold',
+        onclick: () => toggleQuick('metals', 'Gold')
+      }),
+      el('button', {
+        className: 'px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0 ' + (hasQuickSilver ? 'bg-slate-600 text-white border-slate-600' : 'bg-white text-slate-700 border-slate-200'),
+        text: 'Silver',
+        onclick: () => toggleQuick('metals', 'Silver')
+      }),
+      el('button', {
+        className: 'px-2.5 py-1.5 text-xs font-semibold text-blue-600 shrink-0',
+        text: 'Clear',
+        onclick: () => {
+          APP_STATE.statsFilters = { status: 'unsold', countries: [], metals: [], categories: [] };
+          renderApp();
+        }
+      })
+    ]),
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs' }, [
+      el('div', { className: 'text-xs font-bold text-slate-900 mb-3', text: 'Portfolio Valuation • Melt vs. Numismatic Value' }),
+      el('div', { className: 'flex items-center justify-center gap-4' }, [
+        el('div', { className: 'relative w-36 h-36 shrink-0' }, [
+          el('div', { className: 'w-full h-full', svgMarkup: donutSvg }),
+          el('div', { className: 'absolute inset-0 flex flex-col items-center justify-center text-center' }, [
+            el('span', { className: 'font-extrabold text-sm text-slate-900', text: formatMoney(totalValue) }),
+            el('span', { className: 'text-[10px] text-slate-500', text: filtered.length + ' Items' })
+          ])
+        ]),
+        el('div', { className: 'space-y-2 text-xs flex-1' }, [
+          el('div', { className: 'flex items-center justify-between' }, [
+            el('span', { className: 'flex items-center gap-1.5 text-slate-600' }, [el('span', { className: 'w-2.5 h-2.5 rounded-full bg-amber-600' }), 'Gold Melt']),
+            el('b', { className: 'text-slate-900', text: formatMoney(goldMelt) + ' (' + goldPct + '%)' })
+          ]),
+          el('div', { className: 'flex items-center justify-between' }, [
+            el('span', { className: 'flex items-center gap-1.5 text-slate-600' }, [el('span', { className: 'w-2.5 h-2.5 rounded-full bg-slate-400' }), 'Silver Melt']),
+            el('b', { className: 'text-slate-900', text: formatMoney(silverMelt) + ' (' + silverPct + '%)' })
+          ]),
+          el('div', { className: 'flex items-center justify-between' }, [
+            el('span', { className: 'flex items-center gap-1.5 text-slate-600' }, [el('span', { className: 'w-2.5 h-2.5 rounded-full bg-blue-900' }), 'Numismatic']),
+            el('b', { className: 'text-slate-900', text: formatMoney(numismaticPrem) + ' (' + numisPct + '%)' })
+          ])
+        ])
+      ])
+    ]),
+// ============================================================================
+// BLOCK 16 OF 17: Stats Top 20/50/100 Leaderboards & Settings Modal (Part A)
+// ============================================================================
+
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, [
+      el('div', { className: 'flex items-center justify-between' }, [
+        el('span', { className: 'font-bold text-xs text-slate-900', text: 'Top Items' }),
+        el(
+          'div',
+          { className: 'flex bg-slate-100 rounded-lg p-0.5 text-[11px] font-semibold' },
+          [20, 50, 100].map((lim) =>
+            el('button', {
+              className: 'px-2 py-0.5 rounded-md ' + (APP_STATE.topLimit === lim ? 'bg-slate-900 text-white' : 'text-slate-600'),
+              text: 'Top ' + lim,
+              onclick: () => { APP_STATE.topLimit = lim; renderApp(); }
+            })
+          )
+        )
+      ]),
+      el(
+        'div',
+        { className: 'grid grid-cols-4 gap-1 text-[11px] font-semibold' },
+        [
+          { id: 'total', label: 'Total Value' },
+          { id: 'bullion', label: 'Bullion' },
+          { id: 'numismatic', label: 'Numismatic' },
+          { id: 'collection', label: 'Collection' }
+        ].map((tb) =>
+          el('button', {
+            className:
+              'py-1.5 rounded-lg border text-center ' +
+              (APP_STATE.topTabMetric === tb.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-600 border-slate-200'),
+            text: tb.label,
+            onclick: () => { APP_STATE.topTabMetric = tb.id; renderApp(); }
+          })
+        )
+      ),
+      el(
+        'div',
+        { className: 'divide-y divide-slate-100' },
+        ranked.length
+          ? ranked.map((row, idx) =>
+              el(
+                'div',
+                {
+                  className: 'py-2 flex items-center justify-between gap-2 text-xs active:bg-slate-50 cursor-pointer',
+                  onclick: () => pushView({ screen: 'itemDetail', uuid: row.item.uuid })
+                },
+                [
+                  el('div', { className: 'truncate' }, [
+                    el('span', { className: 'font-bold text-slate-400 mr-1', text: idx + 1 + '-' }),
+                    el('span', { className: 'font-extrabold text-slate-900', text: formatMoney(row.metric) + ', ' }),
+                    el('span', { className: 'text-slate-800', text: row.item.title + ', ' }),
+                    el('span', { className: 'font-semibold text-slate-600', text: row.item.grade || '' })
+                  ]),
+                  el('span', { className: 'text-slate-400 shrink-0', text: '›' })
+                ]
+              )
+            )
+          : [el('div', { className: 'py-4 text-center text-xs text-slate-400', text: 'No matching items in collection.' })]
+      )
+    ])
+  ]);
 }
-}
-const totalMelt = goldMelt + silverMelt;
-const numismaticPrem = Math.max(0, totalValue - totalMelt);
-const denom = Math.max(1, totalValue);
-const goldPct = Math.round((goldMelt / denom) * 100);
-const silverPct = Math.round((silverMelt / denom) * 100);
-const numisPct = Math.max(0, 100 - goldPct - silverPct);
-const C = 251.3;
-const goldLen = (goldMelt / denom) * C;
-const silverLen = (silverMelt / denom) * C;
-const numisLen = Math.max(0, C - goldLen - silverLen);
-const donutSvg =
-'' +
-'' +
-'' +
-'' +
-'' +
-'';
-const ranked = filtered
-.map((it) => {
-const val = Number(it.valueAud) || 0;
-const melt = (Number(it.goldBullionAud) || 0) + (Number(it.silverBullionAud) || 0) || Number(it.bullionAud) || 0;
-const colPrem = Math.max(0, val - melt);
-const metric =
-APP_STATE.topTabMetric === 'bullion'
-? melt
-: APP_STATE.topTabMetric === 'numismatic'
-? val
-: APP_STATE.topTabMetric === 'collection'
-? colPrem
-: Math.max(val, melt);
-return { item: it, metric };
-})
-.sort((a, b) => b.metric - a.metric)
-.slice(0, APP_STATE.topLimit);
-const hasQuickAu = APP_STATE.statsFilters.countries.includes('Australia');
-const hasQuickGold = APP_STATE.statsFilters.metals.includes('Gold');
-const hasQuickSilver = APP_STATE.statsFilters.metals.includes('Silver');
-const toggleQuick = (group, val) => {
-const arr = APP_STATE.statsFilters[group] || [];
-const idx = arr.indexOf(val);
-if (idx >= 0) arr.splice(idx, 1);
-else arr.push(val);
-APP_STATE.statsFilters[group] = arr;
-renderApp();
-};
-return el('div', { className: 'space-y-3 pb-4' }, [
-el('div', { className: 'flex items-center gap-1.5 overflow-x-auto no-scrollbar' }, [
-el('button', {
-className: 'px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0 ' + (hasQuickAu ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'),
-text: 'Australia',
-onclick: () => toggleQuick('countries', 'Australia')
-}),
-el('button', {
-className: 'px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0 ' + (hasQuickGold ? 'bg-amber-500 text-slate-950 border-amber-500' : 'bg-white text-slate-700 border-slate-200'),
-text: 'Gold',
-onclick: () => toggleQuick('metals', 'Gold')
-}),
-el('button', {
-className: 'px-2.5 py-1.5 rounded-xl text-xs font-semibold border shrink-0 ' + (hasQuickSilver ? 'bg-slate-600 text-white border-slate-600' : 'bg-white text-slate-700 border-slate-200'),
-text: 'Silver',
-onclick: () => toggleQuick('metals', 'Silver')
-}),
-el('button', {
-className: 'px-2 py-1.5 text-xs font-semibold text-blue-600 shrink-0',
-text: 'Clear',
-onclick: () => {
-APP_STATE.statsFilters = { status: 'unsold', countries: [], metals: [], categories: [] };
-renderApp();
-}
-})
-]),
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs' }, [
-el('div', { className: 'text-xs font-bold text-slate-900 mb-3', text: 'Portfolio Valuation • Melt vs. Numismatic Value' }),
-el('div', { className: 'flex items-center justify-center gap-4' }, [
-el('div', { className: 'relative w-36 h-36 shrink-0' }, [
-el('div', { className: 'w-full h-full', svgMarkup: donutSvg }),
-el('div', { className: 'absolute inset-0 flex flex-col items-center justify-center text-center' }, [
-el('span', { className: 'font-extrabold text-sm text-slate-900', text: formatMoney(totalValue) }),
-el('span', { className: 'text-[10px] text-slate-500', text: filtered.length + ' Items' })
-])
-]),
-el('div', { className: 'space-y-2 text-xs flex-1' }, [
-el('div', { className: 'flex items-center justify-between' }, [
-el('span', { className: 'flex items-center gap-1.5 text-slate-600' }, [
-el('span', { className: 'w-2.5 h-2.5 rounded-full bg-amber-600' }),
-'Gold Melt'
-]),
-el('b', { className: 'text-slate-900', text: formatMoney(goldMelt) + ' (' + goldPct + '%)' })
-]),
-el('div', { className: 'flex items-center justify-between' }, [
-el('span', { className: 'flex items-center gap-1.5 text-slate-600' }, [
-el('span', { className: 'w-2.5 h-2.5 rounded-full bg-slate-400' }),
-'Silver Melt'
-]),
-el('b', { className: 'text-slate-900', text: formatMoney(silverMelt) + ' (' + silverPct + '%)' })
-]),
-el('div', { className: 'flex items-center justify-between' }, [
-el('span', { className: 'flex items-center gap-1.5 text-slate-600' }, [
-el('span', { className: 'w-2.5 h-2.5 rounded-full bg-blue-900' }),
-'Numismatic'
-]),
-el('b', { className: 'text-slate-900', text: formatMoney(numismaticPrem) + ' (' + numisPct + '%)' })
-])
-])
-])
-]),
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, [
-el('div', { className: 'flex items-center justify-between' }, [
-el('span', { className: 'font-bold text-xs text-slate-900', text: 'Top Items' }),
-el(
-'div',
-{ className: 'flex bg-slate-100 rounded-lg p-0.5 text-[11px] font-semibold' },
-[20, 50, 100].map((lim) =>
-el('button', {
-className: 'px-2 py-0.5 rounded-md ' + (APP_STATE.topLimit === lim ? 'bg-slate-900 text-white' : 'text-slate-600'),
-text: 'Top ' + lim,
-onclick: () => { APP_STATE.topLimit = lim; renderApp(); }
-})
-)
-)
-]),
-el(
-'div',
-{ className: 'grid grid-cols-4 gap-1 text-[11px] font-semibold' },
-[
-{ id: 'total', label: 'Total Value' },
-{ id: 'bullion', label: 'Bullion' },
-{ id: 'numismatic', label: 'Numismatic' },
-{ id: 'collection', label: 'Collection' }
-].map((tb) =>
-el('button', {
-className:
-'py-1.5 rounded-lg border text-center ' +
-(APP_STATE.topTabMetric === tb.id ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-600 border-slate-200'),
-text: tb.label,
-onclick: () => { APP_STATE.topTabMetric = tb.id; renderApp(); }
-})
-)
-),
-el(
-'div',
-{ className: 'divide-y divide-slate-100' },
-ranked.length
-? ranked.map((row, idx) =>
-el(
-'div',
-{
-className: 'py-2 flex items-center justify-between gap-2 text-xs active:bg-slate-50 cursor-pointer',
-onclick: () => pushView({ screen: 'itemDetail', uuid: row.item.uuid })
-},
-[
-el('div', { className: 'truncate' }, [
-el('span', { className: 'font-bold text-slate-400 mr-1', text: idx + 1 + '-' }),
-el('span', { className: 'font-extrabold text-slate-900', text: formatMoney(row.metric) + ', ' }),
-el('span', { className: 'text-slate-800', text: row.item.title + ', ' }),
-el('span', { className: 'font-semibold text-slate-600', text: row.item.grade || '' })
-]),
-el('span', { className: 'text-slate-400 shrink-0', text: '›' })
-]
-)
-)
-: [el('div', { className: 'py-4 text-center text-xs text-slate-400', text: 'No matching items in collection.' })]
-)
-])
-]);
-}
+
 const SYNC_TIERS = ['off', 'minimal', 'partial', 'full'];
 const SYNC_DESCRIPTIONS = {
-off: 'Off: Disables iCloud sync and removes synced files from iCloud (local data stays untouched).',
-minimal: 'Minimal: Syncs versioned database to iCloud with zero images stored in iCloud.',
-partial: 'Partial: Syncs database + default list thumbnail per coin to iCloud.',
-full: 'Full: Syncs complete database, all collection photos & needed AU reference photos.'
+  off: 'Off: Disables iCloud sync and removes synced files from iCloud (local data stays untouched).',
+  minimal: 'Minimal: Syncs versioned database to iCloud with zero images stored in iCloud.',
+  partial: 'Partial: Syncs database + default list thumbnail per coin to iCloud.',
+  full: 'Full: Syncs complete database, all collection photos & needed AU reference photos.'
 };
+
 async function openSettingsModal() {
-const modal = document.getElementById('settings-modal');
-modal.classList.remove('hidden');
-const syncState = await getSetting('syncState', { mode: 'off', updatedAt: '' });
-const activeMode = syncState.mode === 'initial_install' ? 'off' : syncState.mode;
-const activeIdx = Math.max(0, SYNC_TIERS.indexOf(activeMode));
-const apiKey = await getSetting('geminiApiKey', '');
-const storage = await getStorageEstimate();
-const folderName = await getSetting('iCloudFolderName', 'Not Selected');
-const descBox = el('div', {
-className: 'bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 text-xs text-slate-600',
-text: SYNC_DESCRIPTIONS[activeMode]
-});
-const slider = el('input', {
-type: 'range',
-min: '0',
-max: '3',
-step: '1',
-value: String(activeIdx),
-className: 'w-full accent-blue-600 cursor-pointer',
-oninput: (e) => {
-const tier = SYNC_TIERS[Number(e.target.value)] || 'off';
-descBox.textContent = SYNC_DESCRIPTIONS[tier];
+  const modal = document.getElementById('settings-modal');
+  modal.classList.remove('hidden');
+
+  const syncState = await getSetting('syncState', { mode: 'off', updatedAt: '' });
+  const activeMode = syncState.mode === 'initial_install' ? 'off' : syncState.mode;
+  const activeIdx = Math.max(0, SYNC_TIERS.indexOf(activeMode));
+  const apiKey = await getSetting('geminiApiKey', '');
+  const storage = await getStorageEstimate();
+  const folderName = await getSetting('iCloudFolderName', 'Not Selected');
+
+  const descBox = el('div', {
+    className: 'bg-slate-50 border border-slate-200/80 rounded-xl p-2.5 text-xs text-slate-600',
+    text: SYNC_DESCRIPTIONS[activeMode]
+  });
+
+  const slider = el('input', {
+    type: 'range', min: '0', max: '3', step: '1', value: String(activeIdx),
+    className: 'w-full accent-blue-600 cursor-pointer',
+    oninput: (e) => {
+      const tier = SYNC_TIERS[Number(e.target.value)] || 'off';
+      descBox.textContent = SYNC_DESCRIPTIONS[tier];
+    }
+  });
+
+  const zipInput = el('input', {
+    type: 'file', accept: '.zip', className: 'hidden',
+    onchange: async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        await importCollectionZip(file, (msg) => showToast(msg, 8000));
+        showToast('Backup restored successfully!');
+        closeSettingsModal();
+        renderApp();
+      } catch (err) {
+        showToast(err.message || 'Import failed.');
+      }
+    }
+  });
+// ============================================================================
+// BLOCK 17 OF 17: Settings Modal (Part B) & App Bootstrap
+// ============================================================================
+
+  const wrap = el(
+    'div',
+    {
+      className: 'max-w-[390px] mx-auto px-4 py-4 space-y-4',
+      style: 'padding-top: calc(env(safe-area-inset-top) + 12px); padding-bottom: calc(env(safe-area-inset-bottom) + 24px);'
+    },
+    [
+      el('div', { className: 'flex items-center justify-between' }, [
+        el('div', {}, [
+          el('h2', { className: 'font-bold text-lg text-slate-900', text: 'CoinList • Settings' }),
+          el('p', { className: 'text-[11px] text-slate-500', text: 'Phase 1 • iPhone 16e Optimized' })
+        ]),
+        el('button', {
+          className: 'text-blue-600 font-bold text-sm px-3 py-1.5 rounded-xl bg-blue-50',
+          text: 'Done',
+          onclick: closeSettingsModal
+        })
+      ]),
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3' }, [
+        el('div', { className: 'flex items-center justify-between' }, [
+          el('span', { className: 'font-bold text-sm text-slate-900', text: '☁️ iCloud Sync' }),
+          el('span', { className: 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 capitalize', text: 'Active: ' + activeMode })
+        ]),
+        el('div', { className: 'pt-1' }, [
+          slider,
+          el('div', { className: 'grid grid-cols-4 text-[11px] font-semibold text-slate-600 mt-1' }, [
+            el('span', { text: 'Off' }),
+            el('span', { className: 'text-center', text: 'Minimal' }),
+            el('span', { className: 'text-center', text: 'Partial' }),
+            el('span', { className: 'text-right', text: 'Full' })
+          ])
+        ]),
+        descBox,
+        el('div', { className: 'grid grid-cols-2 gap-2' }, [
+          el('button', {
+            className: 'py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold',
+            text: '↻ Sync Now',
+            onclick: async () => {
+              const targetIdx = Number(slider.value);
+              const targetMode = SYNC_TIERS[targetIdx];
+              if (targetIdx < activeIdx) {
+                const ok = window.confirm(
+                  'Downgrade iCloud sync from "' +
+                    activeMode.toUpperCase() +
+                    '" to "' +
+                    targetMode.toUpperCase() +
+                    '"?\n\nNewer iCloud records will be merged onto your phone first, then removed data for the lower tier will be deleted from iCloud. Your local phone data will NOT be deleted.'
+                );
+                if (!ok) {
+                  slider.value = String(activeIdx);
+                  descBox.textContent = SYNC_DESCRIPTIONS[activeMode];
+                  return;
+                }
+              }
+              try {
+                const finalMode = await performVersionedICloudSync(targetMode, (msg) => showToast(msg, 8000));
+                showToast('iCloud Sync complete (' + finalMode.toUpperCase() + ')');
+                await updateHeaderStatus();
+                openSettingsModal();
+              } catch (err) {
+                showToast(err.message || 'iCloud sync failed.');
+              }
+            }
+          }),
+          el('button', {
+            className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 truncate px-2',
+            text: '📁 ' + folderName,
+            onclick: async () => {
+              try {
+                const name = await selectICloudFolder();
+                showToast('Selected iCloud folder: ' + name);
+                openSettingsModal();
+              } catch (err) {
+                showToast(err.message);
+              }
+            }
+          })
+        ])
+      ]),
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3' }, [
+        el('div', { className: 'font-bold text-sm text-slate-900', text: '✨ AI Valuation & Google AI Key' }),
+        el('button', {
+          className: 'w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold shadow-xs',
+          text: 'Re-Price All Collection Items (Gold, Silver & Numismatic)',
+          onclick: async () => {
+            try {
+              const allItems = await db.items.toArray();
+              const updates = await aiBulkRevalueCollection(allItems, (msg) => showToast(msg, 12000));
+              for (const u of updates) {
+                const existing = await db.items.where('uuid').equals(u.uuid).first();
+                if (existing) {
+                  await saveCollectionItem({
+                    ...existing,
+                    goldBullionAud: Number(u.goldBullionAud) || 0,
+                    silverBullionAud: Number(u.silverBullionAud) || 0,
+                    bullionAud: Number(u.bullionAud) || 0,
+                    valueAud: Number(u.valueAud) || existing.valueAud
+                  });
+                }
+              }
+              showToast('Re-priced ' + updates.length + ' collection item(s)!');
+              renderApp();
+            } catch (err) {
+              showToast(err.message || 'Global re-price failed.');
+            }
+          }
+        }),
+        el('div', {}, [
+          el('label', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Google AI Studio API Key (Stored Locally)' }),
+          el('input', {
+            type: 'password',
+            value: apiKey,
+            placeholder: 'Paste AQ.Ab... or AIza... key here',
+            className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900',
+            onchange: async (e) => {
+              await setSetting('geminiApiKey', e.target.value.trim());
+              showToast('Google AI API key saved locally');
+            }
+          })
+        ])
+      ]),
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3' }, [
+        el('div', { className: 'flex items-center justify-between' }, [
+          el('span', { className: 'font-bold text-sm text-slate-900', text: '💾 Local Backup & Storage' }),
+          el('span', { className: 'text-[11px] text-emerald-700 font-semibold', text: 'Persistent Locked' })
+        ]),
+        el('div', { className: 'text-xs text-slate-600' }, ['Local Storage Used: ', el('b', { text: storage.usedMB + ' MB' })]),
+        el('div', { className: 'grid grid-cols-2 gap-2' }, [
+          el('button', {
+            className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800',
+            text: '↑ Export Backup (.ZIP)',
+            onclick: async () => {
+              try {
+                await exportCollectionZip((msg) => showToast(msg, 8000));
+                showToast('CoinList_Backup.zip exported!');
+              } catch (err) {
+                showToast(err.message || 'Export failed.');
+              }
+            }
+          }),
+          el('label', { className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 text-center cursor-pointer' }, [
+            '↓ Import Backup (.ZIP)',
+            zipInput
+          ])
+        ])
+      ])
+    ]
+  );
+
+  modal.replaceChildren(wrap);
 }
-});
-const zipInput = el('input', {
-type: 'file',
-accept: '.zip',
-className: 'hidden',
-onchange: async (e) => {
-const file = e.target.files && e.target.files[0];
-if (!file) return;
-try {
-await importCollectionZip(file, (msg) => showToast(msg, 8000));
-showToast('Backup restored successfully!');
-closeSettingsModal();
-renderApp();
-} catch (err) {
-showToast(err.message || 'Import failed.');
-}
-}
-});
-const wrap = el(
-'div',
-{
-className: 'max-w-[390px] mx-auto px-4 py-4 space-y-4',
-style: 'padding-top: calc(env(safe-area-inset-top) + 12px); padding-bottom: calc(env(safe-area-inset-bottom) + 24px);'
-},
-[
-el('div', { className: 'flex items-center justify-between' }, [
-el('div', {}, [
-el('h2', { className: 'font-bold text-lg text-slate-900', text: 'CoinList • Settings' }),
-el('p', { className: 'text-[11px] text-slate-500', text: 'Phase 1 • iPhone 16e Optimized' })
-]),
-el('button', {
-className: 'text-blue-600 font-bold text-sm px-3 py-1.5 rounded-xl bg-blue-50',
-text: 'Done',
-onclick: closeSettingsModal
-})
-]),
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3' }, [
-el('div', { className: 'flex items-center justify-between' }, [
-el('span', { className: 'font-bold text-sm text-slate-900', text: '☁️ iCloud Sync' }),
-el('span', { className: 'text-[11px] font-semibold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700 capitalize', text: 'Active: ' + activeMode })
-]),
-el('div', { className: 'pt-1' }, [
-slider,
-el('div', { className: 'grid grid-cols-4 text-[11px] font-semibold text-slate-600 mt-1' }, [
-el('span', { text: 'Off' }),
-el('span', { className: 'text-center', text: 'Minimal' }),
-el('span', { className: 'text-center', text: 'Partial' }),
-el('span', { className: 'text-right', text: 'Full' })
-])
-]),
-descBox,
-el('div', { className: 'grid grid-cols-2 gap-2' }, [
-el('button', {
-className: 'py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold',
-text: '↻ Sync Now',
-onclick: async () => {
-const targetIdx = Number(slider.value);
-const targetMode = SYNC_TIERS[targetIdx];
-if (targetIdx < activeIdx) {
-const ok = window.confirm(
-'Downgrade iCloud sync from "' +
-activeMode.toUpperCase() +
-'" to "' +
-targetMode.toUpperCase() +
-'"?\n\nNewer iCloud records will be merged onto your phone first, then removed data for the lower tier will be deleted from iCloud. Your local phone data will NOT be deleted.'
-);
-if (!ok) {
-slider.value = String(activeIdx);
-descBox.textContent = SYNC_DESCRIPTIONS[activeMode];
-return;
-}
-}
-try {
-const finalMode = await performVersionedICloudSync(targetMode, (msg) => showToast(msg, 8000));
-showToast('iCloud Sync complete (' + finalMode.toUpperCase() + ')');
-await updateHeaderStatus();
-openSettingsModal();
-} catch (err) {
-showToast(err.message || 'iCloud sync failed.');
-}
-}
-}),
-el('button', {
-className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 truncate px-2',
-text: '📁 ' + folderName,
-onclick: async () => {
-try {
-const name = await selectICloudFolder();
-showToast('Selected iCloud folder: ' + name);
-openSettingsModal();
-} catch (err) {
-showToast(err.message);
-}
-}
-})
-])
-]),
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3' }, [
-el('div', { className: 'font-bold text-sm text-slate-900', text: '✨ AI Valuation & Google AI Key' }),
-el('button', {
-className: 'w-full py-2.5 rounded-xl bg-amber-400 text-slate-950 text-xs font-bold shadow-xs',
-text: 'Re-Price All Collection Items (Gold, Silver & Numismatic)',
-onclick: async () => {
-try {
-const allItems = await db.items.toArray();
-const updates = await aiBulkRevalueCollection(allItems, (msg) => showToast(msg, 12000));
-for (const u of updates) {
-const existing = await db.items.where('uuid').equals(u.uuid).first();
-if (existing) {
-await saveCollectionItem({
-...existing,
-goldBullionAud: Number(u.goldBullionAud) || 0,
-silverBullionAud: Number(u.silverBullionAud) || 0,
-bullionAud: Number(u.bullionAud) || 0,
-valueAud: Number(u.valueAud) || existing.valueAud
-});
-}
-}
-showToast('Re-priced ' + updates.length + ' collection item(s)!');
-renderApp();
-} catch (err) {
-showToast(err.message || 'Global re-price failed.');
-}
-}
-}),
-el('div', {}, [
-el('label', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Google AI Studio API Key (Stored Locally)' }),
-el('input', {
-type: 'password',
-value: apiKey,
-placeholder: 'Paste AQ.Ab... or AIza... key here',
-className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900',
-onchange: async (e) => {
-await setSetting('geminiApiKey', e.target.value.trim());
-showToast('Google AI API key saved locally');
-}
-})
-])
-]),
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3' }, [
-el('div', { className: 'flex items-center justify-between' }, [
-el('span', { className: 'font-bold text-sm text-slate-900', text: '💾 Local Backup & Storage' }),
-el('span', { className: 'text-[11px] text-emerald-700 font-semibold', text: 'Persistent Locked' })
-]),
-el('div', { className: 'text-xs text-slate-600' }, ['Local Storage Used: ', el('b', { text: storage.usedMB + ' MB' })]),
-el('div', { className: 'grid grid-cols-2 gap-2' }, [
-el('button', {
-className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800',
-text: '↑ Export Backup (.ZIP)',
-onclick: async () => {
-try {
-await exportCollectionZip((msg) => showToast(msg, 8000));
-showToast('CoinList_Backup.zip exported!');
-} catch (err) {
-showToast(err.message || 'Export failed.');
-}
-}
-}),
-el('label', { className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 text-center cursor-pointer' }, [
-'↓ Import Backup (.ZIP)',
-zipInput
-])
-])
-])
-]
-);
-modal.replaceChildren(wrap);
-}
+
 function closeSettingsModal() {
-const modal = document.getElementById('settings-modal');
-modal.classList.add('hidden');
-modal.replaceChildren();
-updateHeaderStatus();
+  const modal = document.getElementById('settings-modal');
+  modal.classList.add('hidden');
+  modal.replaceChildren();
+  updateHeaderStatus();
 }
+
 async function renderApp() {
-renderHeaderChrome();
-await updateHeaderStatus();
-const container = document.getElementById('app');
-if (!container) return;
-const topView = APP_STATE.navStack[APP_STATE.navStack.length - 1];
-if (topView) {
-if (topView.screen === 'itemDetail') {
-container.replaceChildren(await renderItemDetailView(topView.uuid));
-return;
+  renderHeaderChrome();
+  await updateHeaderStatus();
+  const container = document.getElementById('app');
+  if (!container) return;
+
+  const topView = APP_STATE.navStack[APP_STATE.navStack.length - 1];
+  if (topView) {
+    if (topView.screen === 'itemDetail') {
+      container.replaceChildren(await renderItemDetailView(topView.uuid));
+      return;
+    }
+    if (topView.screen === 'auNeeded') {
+      container.replaceChildren(await renderAuNeededDetailView(topView.key));
+      return;
+    }
+    if (topView.screen === 'auStock') {
+      container.replaceChildren(await renderAuStockView(topView.key));
+      return;
+    }
+  }
+
+  if (APP_STATE.topTab === 'add') {
+    container.replaceChildren(renderAddScanView());
+    await startLiveCamera();
+  } else if (APP_STATE.topTab === 'collection') {
+    container.replaceChildren(await renderCollectionView());
+  } else if (APP_STATE.topTab === 'checklist') {
+    container.replaceChildren(await renderChecklistView());
+  } else if (APP_STATE.topTab === 'stats') {
+    container.replaceChildren(await renderStatsView());
+  }
 }
-if (topView.screen === 'auNeeded') {
-container.replaceChildren(await renderAuNeededDetailView(topView.key));
-return;
-}
-if (topView.screen === 'auStock') {
-container.replaceChildren(await renderAuStockView(topView.key));
-return;
-}
-}
-if (APP_STATE.topTab === 'add') {
-container.replaceChildren(renderAddScanView());
-await startLiveCamera();
-} else if (APP_STATE.topTab === 'collection') {
-container.replaceChildren(await renderCollectionView());
-} else if (APP_STATE.topTab === 'checklist') {
-container.replaceChildren(await renderChecklistView());
-} else if (APP_STATE.topTab === 'stats') {
-container.replaceChildren(await renderStatsView());
-}
-}
+
 window.addEventListener('DOMContentLoaded', () => {
-renderApp();
+  renderApp();
 });
+
+
+
