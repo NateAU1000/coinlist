@@ -1,131 +1,140 @@
-async function aiNoodleCheck({ snapshotImage, denomination, ownedItems, catalogEntries }) {
-  const prompt = [
-    'You are helping an Australian coin collector noodle through circulated ' + denomination + ' coins.',
-    'From this single photo, identify the exact year, design/commemorative name, mintmark (if visible), any obvious error/variety, and estimated grade. Value must be in AUD.',
-    'Return JSON:',
-    '{',
-    '  "year": "YYYY",',
-    '  "design": "Standard or commemorative design name",',
-    '  "mintmark": "Detected mintmark or None or Unknown",',
-    '  "grade": "Estimated grade e.g. VF 30 or AU 55",',
-    '  "rarity": "Common | Scarce | Rare | Key Date",',
-    '  "errorSpotted": "Name of error if visible, else empty string",',
-    '  "estimatedValueAud": 0.0',
-    '}'
-  ].join('\n');
+// au-catalog.js — Custom Standard Reverse PNGs, Fallback SVGs & AU Catalog
 
-  const detected = await callGemini({ prompt, images: [snapshotImage], jsonMode: true });
-  const newRank = parseGradeRank(detected.grade);
+function buildCoinSvg({ denom, label, sub = '', color = '#cbd5e1', ring = '#94a3b8', badge = '' }) {
+  const safeDenom = String(denom).slice(0, 6);
+  const safeSub = String(sub || label).slice(0, 18);
+  const badgeMarkup = badge
+    ? '<rect x="26" y="83" width="68" height="16" rx="8" fill="#0f172a"/><text x="60" y="94" font-family="sans-serif" font-weight="700" font-size="8.5" text-anchor="middle" fill="#fbbf24">' + badge + '</text>'
+    : '';
 
-  const matchingCatalog = catalogEntries.filter(
-    (c) => c.denomination.toLowerCase() === denomination.toLowerCase() && String(c.year) === String(detected.year)
-  );
-  const matchingOwned = ownedItems.filter(
-    (it) => !it.isSold && !it.isUnprocessed && (it.denomination || '').toLowerCase() === denomination.toLowerCase() && String(it.year) === String(detected.year)
-  );
+  const ns = 'http:' + '//' + ['www', 'w3', 'org'].join('.') + '/2000/svg';
+  const svgStr =
+    '<svg xmlns="' + ns + '" viewBox="0 0 120 120">' +
+    '<defs><radialGradient id="g" cx="35%" cy="30%" r="70%">' +
+    '<stop offset="0%" stop-color="#ffffff" stop-opacity="0.45"/>' +
+    '<stop offset="65%" stop-color="' + color + '"/>' +
+    '<stop offset="100%" stop-color="' + ring + '"/>' +
+    '</radialGradient></defs>' +
+    '<circle cx="60" cy="60" r="56" fill="url(#g)" stroke="' + ring + '" stroke-width="3"/>' +
+    '<circle cx="60" cy="60" r="49" fill="none" stroke="#0f172a" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="3,2"/>' +
+    '<text x="60" y="54" font-family="sans-serif" font-weight="800" font-size="22" text-anchor="middle" fill="#0f172a">' + safeDenom + '</text>' +
+    '<text x="60" y="74" font-family="sans-serif" font-weight="600" font-size="9.5" text-anchor="middle" fill="#1e293b">' + safeSub + '</text>' +
+    badgeMarkup +
+    '</svg>';
 
-  const ownedKeys = new Set(matchingOwned.map((m) => m.checklistKey));
-  const unownedSpecialVariants = matchingCatalog.filter(
-    (c) => !ownedKeys.has(c.key) && (c.entryType === 'error' || c.entryType === 'mintmark' || c.entryType === 'commemorative')
-  );
+  return 'data:image/svg+xml;utf8,' + encodeURIComponent(svgStr);
+}
 
-  let flag = 'SKIP';
-  let reason = 'Already owned at equal or higher grade';
-  let bestOwnedGrade = 'None';
+function getStandardCoinAssetPath(denomination, year) {
+  const d = String(denomination || '').toLowerCase();
+  const y = parseInt(year, 10) || 0;
+  if (d === '1c') return './images/std-1c.png';
+  if (d === '2c') return './images/std-2c.png';
+  if (d === '5c') return './images/std-5c.png';
+  if (d === '10c') return './images/std-10c.png';
+  if (d === '20c') return './images/std-20c.png';
+  if (d === '50c') return y === 1966 ? './images/round-50c.png' : './images/std-50c.png';
+  if (d === '$1') return './images/std-1d.png';
+  if (d === '$2') return './images/std-2d.png';
+  if (d === 'halfpenny') return y <= 1938 ? './images/std-halfpenny-early.png' : './images/std-halfpenny-late.png';
+  if (d === 'penny') return y <= 1936 ? './images/std-penny-early.png' : './images/std-penny-late.png';
+  if (d === 'threepence') return y <= 1936 ? './images/std-threepence-early.png' : './images/std-threepence-late.png';
+  if (d === 'sixpence') return './images/std-sixpence.png';
+  if (d === 'shilling') return y <= 1936 ? './images/std-shilling-early.png' : './images/std-shilling-late.png';
+  if (d === 'florin') return y <= 1936 ? './images/std-florin-early.png' : './images/std-florin-late.png';
+  if (d === 'crown') return './images/std-crown.png';
+  return '';
+}
 
-  if (matchingOwned.length === 0) {
-    flag = 'NEEDED';
-    reason = 'Missing ' + detected.year + ' ' + denomination + ' from AU List';
-  } else {
-    matchingOwned.sort((a, b) => (b.gradeRank || 0) - (a.gradeRank || 0));
-    bestOwnedGrade = matchingOwned[0].grade || 'Unknown';
-    if (detected.errorSpotted || detected.rarity === 'Rare' || detected.rarity === 'Key Date' || Number(detected.estimatedValueAud) >= 15) {
-      flag = 'RARE';
-      reason = detected.errorSpotted ? 'Possible Error: ' + detected.errorSpotted : 'High Value / ' + detected.rarity + ' issue';
-    } else if (newRank > (matchingOwned[0].gradeRank || 0)) {
-      flag = 'UPGRADE';
-      reason = 'Higher grade (' + detected.grade + ') than your best (' + bestOwnedGrade + ')';
-    } else if (unownedSpecialVariants.length > 0) {
-      flag = 'POTENTIAL';
-      reason = 'Check for needed variant: ' + unownedSpecialVariants.map((v) => v.shortLabel).join(', ');
+const AU_DENOMINATIONS = {
+  Decimal: [
+    { id: '1c', name: '1 Cent', metal: 'Bronze', color: '#d97706', ring: '#92400e', order: 1 },
+    { id: '2c', name: '2 Cents', metal: 'Bronze', color: '#d97706', ring: '#92400e', order: 2 },
+    { id: '5c', name: '5 Cents', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 3 },
+    { id: '10c', name: '10 Cents', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 4 },
+    { id: '20c', name: '20 Cents', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 5 },
+    { id: '50c', name: '50 Cents', metal: 'Silver / Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 6 },
+    { id: '$1', name: '1 Dollar', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 7 },
+    { id: '$2', name: '2 Dollars', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 8 },
+    { id: '$5', name: '5 Dollars', metal: 'Aluminium-Bronze / Bi-Metal', color: '#eab308', ring: '#a16207', order: 9 }
+  ],
+  PreDecimal: [
+    { id: 'Halfpenny', name: 'Halfpenny', metal: 'Bronze', color: '#b45309', ring: '#78350f', order: 1 },
+    { id: 'Penny', name: 'Penny', metal: 'Bronze', color: '#b45309', ring: '#78350f', order: 2 },
+    { id: 'Threepence', name: 'Threepence', metal: '92.5% / 50% Silver', color: '#f1f5f9', ring: '#94a3b8', order: 3 },
+    { id: 'Sixpence', name: 'Sixpence', metal: '92.5% / 50% Silver', color: '#f1f5f9', ring: '#94a3b8', order: 4 },
+    { id: 'Shilling', name: 'Shilling', metal: '92.5% / 50% Silver', color: '#f1f5f9', ring: '#94a3b8', order: 5 },
+    { id: 'Florin', name: 'Florin', metal: '92.5% / 50% Silver', color: '#f1f5f9', ring: '#94a3b8', order: 6 },
+    { id: 'Crown', name: 'Crown', metal: '92.5% Silver', color: '#f8fafc', ring: '#64748b', order: 7 },
+    { id: 'Half Sovereign', name: 'Half Sovereign', metal: '.917 Gold', color: '#f59e0b', ring: '#b45309', order: 8 },
+    { id: 'Sovereign', name: 'Sovereign', metal: '.917 Gold', color: '#f59e0b', ring: '#b45309', order: 9 }
+  ]
+};
+
+function getDenomRank(denom) {
+  const all = [...AU_DENOMINATIONS.PreDecimal, ...AU_DENOMINATIONS.Decimal];
+  const found = all.find((d) => d.id.toLowerCase() === String(denom || '').toLowerCase());
+  return found ? found.order : 99;
+}
+function buildStarterAuCatalogArray() {
+  const entries = [];
+  const add = (item) => {
+    const meta = AU_DENOMINATIONS[item.system].find((d) => d.id === item.denomination) || { color: '#cbd5e1', ring: '#94a3b8', metal: '' };
+    const isSpecial = Boolean(item.isDistinctDesign || item.entryType === 'error' || item.entryType === 'mintmark' || item.entryType === 'commemorative');
+    const badgeText = item.entryType === 'error' ? 'ERROR' : (item.mintmark && item.mintmark !== 'None' ? 'MM: ' + item.mintmark : (isSpecial ? 'SPECIAL' : ''));
+    const fallbackSvg = buildCoinSvg({
+      denom: item.denomination,
+      label: item.year,
+      sub: isSpecial ? (item.shortLabel || item.label) : 'Standard Design',
+      color: meta.color,
+      ring: meta.ring,
+      badge: badgeText
+    });
+    const customPng = (!isSpecial || item.key === 'AU_DEC_50C_1966_ROUND')
+      ? getStandardCoinAssetPath(item.denomination, item.year)
+      : '';
+
+    entries.push({
+      key: item.key,
+      system: item.system,
+      denomination: item.denomination,
+      year: String(item.year),
+      mintmark: item.mintmark || 'None',
+      label: item.label,
+      shortLabel: item.shortLabel || item.label,
+      entryType: item.entryType || 'standard',
+      isDistinctDesign: isSpecial,
+      priceAud: item.defaultPriceAud || 2,
+      uncPriceAud: Math.round((item.defaultPriceAud || 2) * 3),
+      mintage: item.mintage || '',
+      composition: meta.metal || '',
+      designer: '',
+      howToSpot: item.howToSpot || '',
+      image: customPng || fallbackSvg,
+      fallbackImage: fallbackSvg,
+      updatedAt: new Date().toISOString()
+    });
+  };
+
+  for (let y = 1966; y <= 1991; y++) {
+    if (y !== 1986) add({ key: 'AU_DEC_1C_' + y, system: 'Decimal', denomination: '1c', year: y, label: y + ' 1 Cent', defaultPriceAud: y === 1968 ? 4 : 1 });
+    if (![1986, 1987, 1990].includes(y)) add({ key: 'AU_DEC_2C_' + y, system: 'Decimal', denomination: '2c', year: y, label: y + ' 2 Cents', defaultPriceAud: y === 1968 ? 5 : 1 });
+  }
+
+  for (let y = 1966; y <= 2026; y++) {
+    if (![1985, 1986, 2017].includes(y)) {
+      add({ key: 'AU_DEC_5C_' + y, system: 'Decimal', denomination: '5c', year: y, label: y === 2016 ? '2016 Decimal Changeover 5c' : y + ' 5 Cents', entryType: y === 2016 ? 'commemorative' : 'standard', isDistinctDesign: y === 2016, defaultPriceAud: y === 1972 ? 8 : 1 });
+    }
+    if (![1986, 1987, 1995, 1996].includes(y)) {
+      add({ key: 'AU_DEC_10C_' + y, system: 'Decimal', denomination: '10c', year: y, label: y === 2016 ? '2016 Decimal Changeover 10c' : y + ' 10 Cents', entryType: y === 2016 ? 'commemorative' : 'standard', isDistinctDesign: y === 2016, defaultPriceAud: y === 1985 || y === 2011 ? 3 : 1 });
+    }
+    if (![1986, 1987, 1989, 1990, 1991, 1992, 1993].includes(y)) {
+      const c20 = { 1995: '1995 UN 50th 20c', 2001: '2001 Federation 20c', 2003: '2003 Volunteers 20c', 2005: '2005 Coming Home 20c', 2010: '2010 ATO 20c', 2011: '2011 Royal Wedding 20c', 2013: '2013 Canberra Centenary 20c', 2016: '2016 Decimal Changeover 20c' }[y];
+      add({ key: 'AU_DEC_20C_' + y, system: 'Decimal', denomination: '20c', year: y, label: c20 || y + ' 20 Cents', entryType: c20 ? 'commemorative' : 'standard', isDistinctDesign: Boolean(c20), defaultPriceAud: 1 });
     }
   }
-  return { ...detected, flag, reason, bestOwnedGrade };
-}
+  add({ key: 'AU_DEC_20C_1966_WAVY', system: 'Decimal', denomination: '20c', year: 1966, mintmark: 'London', label: '1966 20c Wavy Baseline "2" Error', shortLabel: 'Wavy 2 Error', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 350, howToSpot: 'Curved baseline on the "2" in 20.' });
 
-async function aiFetchNeededCoinSpecs(entry) {
-  const prompt = [
-    'Provide accurate numismatic reference details in AUSTRALIAN DOLLARS (AUD) for this Australian circulated coin:',
-    'System: ' + entry.system + ' (' + entry.denomination + ') | Year: ' + entry.year + ' — ' + entry.label + ' | Mintmark: ' + (entry.mintmark || 'None'),
-    'Return JSON:',
-    '{ "mintage": "Official mintage figure", "composition": "Metal composition & weight", "designer": "Obverse & reverse designers", "midGradeAud": 0.0, "uncGradeAud": 0.0, "howToSpot": "Identification & error spot guide", "svgVisual": "" }'
-  ].join('\n');
-  return await callGemini({ prompt, images: [], jsonMode: true });
-}
-
-async function aiRefreshChecklistAndDiscoverNew(unownedEntries, existingKeys, onProgress) {
-  const priceUpdates = [];
-  for (let i = 0; i < unownedEntries.length; i += 100) {
-    if (i > 0) await sleepMs(2000);
-    const chunk = unownedEntries.slice(i, i + 100);
-    if (onProgress) {
-      onProgress('Pricing AU List ' + (i + 1) + '–' + Math.min(i + 100, unownedEntries.length) + ' of ' + unownedEntries.length + ' in AUD...');
-    }
-    const mappedChunk = chunk.map((e) => ({
-      key: e.key,
-      label: e.year + ' ' + e.denomination + ' ' + e.label + ' (' + (e.mintmark || 'No MM') + ')'
-    }));
-    const prompt = [
-      'Return current typical purchase prices in AUSTRALIAN DOLLARS (AUD, NOT USD) for a circulated mid-grade example AND an uncirculated UNC example for each Australian coin below:',
-      JSON.stringify(mappedChunk),
-      'Return JSON array: [{ "key": "...", "priceAud": 0.0, "uncPriceAud": 0.0 }]'
-    ].join('\n');
-
-    const res = await callGemini({ prompt, images: [], jsonMode: true });
-    if (Array.isArray(res)) priceUpdates.push(...res);
-  }
-
-  if (onProgress) onProgress('Checking for newly issued Australian circulating coins & errors...');
-  await sleepMs(1500);
-  const discoveryPrompt = [
-    'Check for any newly issued Australian circulating coins (2024–2026 King Charles III commemoratives, coloured $2, $1, or major circulating errors) not in existing keys sample: ' + existingKeys.slice(-20).join(', ') + '.',
-    'Return JSON array (or [] if none): [{ "key": "AU_DEC_2D_2026_NEW", "system": "Decimal", "denomination": "$2", "year": "2026", "mintmark": "None", "label": "Full title", "shortLabel": "Short title", "entryType": "commemorative | error | standard", "isDistinctDesign": true, "defaultPriceAud": 5.0 }]'
-  ].join('\n');
-
-  let newEntries = [];
-  try {
-    const disc = await callGemini({ prompt: discoveryPrompt, images: [], jsonMode: true });
-    if (Array.isArray(disc)) newEntries = disc.filter((d) => d.key && !existingKeys.includes(d.key));
-  } catch (_) {}
-
-  return { priceUpdates, newEntries };
-}
-
-async function aiPreloadFullAuList(allEntries, onProgress) {
-  const results = [];
-  for (let i = 0; i < allEntries.length; i += 85) {
-    if (i > 0) await sleepMs(2500);
-    const chunk = allEntries.slice(i, i + 85);
-    if (onProgress) {
-      onProgress('Pre-loading AU List specs ' + (i + 1) + '–' + Math.min(i + 85, allEntries.length) + ' of ' + allEntries.length + '...');
-    }
-    const compact = chunk.map((e) => ({
-      key: e.key,
-      title: e.year + ' ' + e.denomination + ' ' + e.label + (e.mintmark && e.mintmark !== 'None' ? ' (' + e.mintmark + ')' : ''),
-      special: Boolean(e.isDistinctDesign || e.entryType !== 'standard')
-    }));
-    const prompt = [
-      'Populate complete numismatic reference data in AUSTRALIAN DOLLARS (AUD) for every Australian coin below.',
-      'For any coin where "special" is true (commemorative, error, or key mintmark), also provide a concise "howToSpot" identification guide and a direct Wikimedia Commons or public coin image URL in "photoUrl" if well known (otherwise leave "photoUrl" as empty string "").',
-      JSON.stringify(compact),
-      'Return JSON array: [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "photoUrl": "" }]'
-    ].join('\n');
-
-    const res = await callGemini({ prompt, images: [], jsonMode: true });
-    if (Array.isArray(res)) results.push(...res);
-  }
-  return results;
-}
   add({ key: 'AU_DEC_50C_1966_ROUND', system: 'Decimal', denomination: '50c', year: 1966, label: '1966 Round 80% Silver 50c', shortLabel: '1966 Round 50c', entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: 22 });
   const c50 = { 1970: '1970 Captain Cook 50c', 1977: '1977 Silver Jubilee 50c', 1981: '1981 Royal Wedding 50c', 1982: '1982 Commonwealth Games 50c', 1988: '1988 Bicentenary 50c', 1991: '1991 Decimal 25th Ram 50c', 1994: '1994 Year of Family 50c', 1995: '1995 Weary Dunlop 50c', 1998: '1998 Bass & Flinders 50c', 2000: '2000 Millennium 50c', 2001: '2001 Federation 50c', 2002: '2002 Year of Outback 50c', 2004: '2004 Student Design 50c', 2005: '2005 WWII Remembrance 50c', 2010: '2010 Australia Day 50c', 2014: '2014 AIATSIS 50c', 2016: '2016 Decimal Changeover 50c', 2019: '2019 Indigenous Languages 50c' };
   for (let y = 1969; y <= 2026; y++) {
@@ -167,7 +176,6 @@ async function aiPreloadFullAuList(allEntries, onProgress) {
   for (const item5 of c5d) {
     add({ key: 'AU_DEC_5D_' + item5.year, system: 'Decimal', denomination: '$5', year: item5.year, label: item5.label, shortLabel: item5.shortLabel, entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: item5.price });
   }
-
   const preSeed = [
     { denomination: 'Halfpenny', year: 1911, mintmark: 'London', label: '1911 Halfpenny (London)', entryType: 'standard', defaultPriceAud: 12 },
     { denomination: 'Halfpenny', year: 1916, mintmark: 'Calcutta (I)', label: '1916 Halfpenny Mule (1/4 Anna Obverse)', shortLabel: '1916 Mule', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 3500 },
