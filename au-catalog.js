@@ -135,6 +135,33 @@ function buildStarterAuCatalogArray() {
       add({ key: 'AU_DEC_2D_' + y, system: 'Decimal', denomination: '$2', year: y, label: c2d[y] || y + ' 2 Dollars', entryType: c2d[y] ? 'commemorative' : 'standard', isDistinctDesign: Boolean(c2d[y]), defaultPriceAud: c2d[y] ? 6 : 3 });
     }
   }
+  const c5d = [
+    { year: 1988, label: '1988 Parliament House Opening $5', shortLabel: '1988 Parliament', price: 10 },
+    { year: 1990, label: '1990 ANZAC 75th Anniversary $5', shortLabel: '1990 ANZAC', price: 12 },
+    { year: 1992, label: '1992 International Year of Space $5', shortLabel: '1992 Space', price: 12 },
+    { year: 1994, label: '1994 Enfranchisement of Women $5', shortLabel: '1994 Women Vote', price: 12 },
+    { year: 1996, label: '1996 Sir Donald Bradman $5', shortLabel: '1996 Bradman', price: 15 },
+    { year: 1998, label: '1998 Royal Flying Doctor Service $5', shortLabel: '1998 RFDS', price: 14 },
+    { year: 2000, label: '2000 Phar Lap $5', shortLabel: '2000 Phar Lap', price: 15 },
+    { year: 2001, label: '2001 Centenary of Federation Finale $5', shortLabel: '2001 Finale', price: 14 },
+    { year: 2002, label: '2002 Battle of Sunda Strait $5', shortLabel: '2002 Sunda Strait', price: 15 },
+    { year: 2003, label: '2003 Rugby World Cup $5', shortLabel: '2003 Rugby WC', price: 15 },
+    { year: 2004, label: '2004 150th Anniversary of Eureka $5', shortLabel: '2004 Eureka', price: 15 },
+    { year: 2006, label: '2006 Melbourne Commonwealth Games $5', shortLabel: '2006 Comm Games', price: 14 }
+  ];
+  for (const item5 of c5d) {
+    add({
+      key: 'AU_DEC_5D_' + item5.year,
+      system: 'Decimal',
+      denomination: '$5',
+      year: item5.year,
+      label: item5.label,
+      shortLabel: item5.shortLabel,
+      entryType: 'commemorative',
+      isDistinctDesign: true,
+      defaultPriceAud: item5.price
+    });
+  }
 
   const preSeed = [
     { denomination: 'Halfpenny', year: 1911, mintmark: 'London', label: '1911 Halfpenny (London)', entryType: 'mintmark', defaultPriceAud: 12 },
