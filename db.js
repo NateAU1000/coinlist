@@ -1,4 +1,4 @@
-// db.js — IndexedDB + Dynamic auChecklist + Versioned iCloud Sync + On-Demand ZIP Backup
+// db.js — IndexedDB + Dynamic auChecklist + Versioned iCloud Sync (Part 1 of 3)
 const db = new Dexie('CoinListDB');
 
 db.version(1).stores({
@@ -97,6 +97,9 @@ async function saveCollectionItem(data) {
     return { ...record, id };
   }
 }
+// ============================================================================
+// db.js — Part 2 of 3: CSV Row Serializer & Versioned iCloud Sync Merge
+// ============================================================================
 
 function serializeItemRow(item) {
   const key = item.uuid || 'item_' + item.id;
@@ -160,9 +163,7 @@ async function selectICloudFolder() {
 }
 
 async function performVersionedICloudSync(targetMode, onProgress) {
-  if (!iCloudDirHandle) {
-    await selectICloudFolder();
-  }
+  if (!iCloudDirHandle) await selectICloudFolder();
   const now = new Date().toISOString();
   const localSyncState = await getSetting('syncState', { mode: 'initial_install', updatedAt: '1970-01-01T00:00:00.000Z' });
 
@@ -208,6 +209,9 @@ async function performVersionedICloudSync(targetMode, onProgress) {
       return '';
     }
   };
+// ============================================================================
+// db.js — Part 3A: Versioned iCloud Merge Loop & Tiered Write
+// ============================================================================
 
   for (const row of remoteRows) {
     if (!row.uuid) continue;
@@ -255,204 +259,228 @@ async function performVersionedICloudSync(targetMode, onProgress) {
         checklistKey: row.checklistKey || '',
         isSetItem: row.isSetItem === 'true',
         subItems: JSON.parse(row.subItems || '[]'),
-listThumbnailOverride: row.listThumbnailOverride === '' ? '' : (isNaN(Number(row.listThumbnailOverride)) ? row.listThumbnailOverride : Number(row.listThumbnailOverride)),
-storageLocation: row.storageLocation || '',
-tags: JSON.parse(row.tags || '[]'),
-specialDetails: row.specialDetails || '',
-notes: row.notes || '',
-isSold: row.isSold === 'true',
-version: remoteVer,
-updatedAt: row.updatedAt,
-createdAt: row.createdAt,
-frontImage,
-backImage,
-extraImages
-};
-await db.items.put(merged);
+        listThumbnailOverride: row.listThumbnailOverride === '' ? '' : (isNaN(Number(row.listThumbnailOverride)) ? row.listThumbnailOverride : Number(row.listThumbnailOverride)),
+        storageLocation: row.storageLocation || '',
+        tags: JSON.parse(row.tags || '[]'),
+        specialDetails: row.specialDetails || '',
+        notes: row.notes || '',
+        isSold: row.isSold === 'true',
+        version: remoteVer,
+        updatedAt: row.updatedAt,
+        createdAt: row.createdAt,
+        frontImage,
+        backImage,
+        extraImages
+      };
+      await db.items.put(merged);
+    }
+  }
+
+  try {
+    const auHandle = await iCloudDirHandle.getFileHandle('au_checklist.json');
+    const auFile = await auHandle.getFile();
+    const remoteAu = JSON.parse(await auFile.text());
+    for (const rEntry of remoteAu) {
+      const lEntry = await db.auChecklist.get(rEntry.key);
+      if (!lEntry || (rEntry.updatedAt || '') > (lEntry.updatedAt || '')) {
+        await db.auChecklist.put(rEntry);
+      }
+    }
+  } catch (_) {}
+
+  if (effectiveMode === 'off') {
+    if (onProgress) onProgress('Removing iCloud synced data...');
+    for await (const [name] of iCloudDirHandle.entries()) {
+      await iCloudDirHandle.removeEntry(name, { recursive: true }).catch(() => {});
+    }
+  } else {
+    if (onProgress) onProgress('Writing ' + effectiveMode + ' sync to iCloud...');
+    const allItems = await db.items.toArray();
+    const csvHandle = await iCloudDirHandle.getFileHandle('collection.csv', { create: true });
+    const csvWritable = await csvHandle.createWritable();
+    await csvWritable.write(Papa.unparse(allItems.map(serializeItemRow)));
+    await csvWritable.close();
+
+    const auAll = await db.auChecklist.toArray();
+    const auOutHandle = await iCloudDirHandle.getFileHandle('au_checklist.json', { create: true });
+    const auOutWritable = await auOutHandle.createWritable();
+    await auOutWritable.write(JSON.stringify(auAll));
+    await auOutWritable.close();
+
+    const metaHandle = await iCloudDirHandle.getFileHandle('sync_meta.json', { create: true });
+    const metaWritable = await metaHandle.createWritable();
+    await metaWritable.write(JSON.stringify({ mode: effectiveMode, updatedAt: effectiveUpdatedAt }));
+    await metaWritable.close();
+// ============================================================================
+// db.js — Final Part 3B: Image Tier Cleanup, Storage Estimate & ZIP Backup
+// ============================================================================
+
+    if (effectiveMode === 'minimal') {
+      await iCloudDirHandle.removeEntry('images', { recursive: true }).catch(() => {});
+    } else if (imgDir) {
+      const keepFiles = new Set();
+      const writeB64 = async (fname, dataUrl) => {
+        if (!fname || !dataUrl) return;
+        keepFiles.add(fname);
+        const fh = await imgDir.getFileHandle(fname, { create: true });
+        const w = await fh.createWritable();
+        const res = await fetch(dataUrl);
+        await w.write(await res.blob());
+        await w.close();
+      };
+
+      for (const item of allItems) {
+        const key = item.uuid || 'item_' + item.id;
+        if (effectiveMode === 'partial') {
+          const thumb = resolveListThumbnail(item);
+          const thumbName = thumb === item.backImage ? key + '_back.jpg' : key + '_front.jpg';
+          await writeB64(thumbName, thumb);
+        } else if (effectiveMode === 'full') {
+          await writeB64(key + '_front.jpg', item.frontImage);
+          await writeB64(key + '_back.jpg', item.backImage);
+          for (let i = 0; i < (item.extraImages || []).length; i++) {
+            await writeB64(key + '_extra_' + (i + 1) + '.jpg', item.extraImages[i]);
+          }
+        }
+      }
+
+      for await (const [fname] of imgDir.entries()) {
+        if (!keepFiles.has(fname)) {
+          await imgDir.removeEntry(fname).catch(() => {});
+        }
+      }
+    }
+  }
+
+  await setSetting('syncState', { mode: effectiveMode, updatedAt: effectiveUpdatedAt });
+  await setSetting('lastBackupDate', now);
+  return effectiveMode;
 }
-}
-// Merge dynamic auChecklist table with iCloud
-try {
-const auHandle = await iCloudDirHandle.getFileHandle('au_checklist.json');
-const auFile = await auHandle.getFile();
-const remoteAu = JSON.parse(await auFile.text());
-for (const rEntry of remoteAu) {
-const lEntry = await db.auChecklist.get(rEntry.key);
-if (!lEntry || (rEntry.updatedAt || '') > (lEntry.updatedAt || '')) {
-await db.auChecklist.put(rEntry);
-}
-}
-} catch (_) {}
-if (effectiveMode === 'off') {
-if (onProgress) onProgress('Removing iCloud synced data...');
-for await (const [name] of iCloudDirHandle.entries()) {
-await iCloudDirHandle.removeEntry(name, { recursive: true }).catch(() => {});
-}
-} else {
-if (onProgress) onProgress('Writing ' + effectiveMode + ' sync to iCloud...');
-const allItems = await db.items.toArray();
-const csvHandle = await iCloudDirHandle.getFileHandle('collection.csv', { create: true });
-const csvWritable = await csvHandle.createWritable();
-await csvWritable.write(Papa.unparse(allItems.map(serializeItemRow)));
-await csvWritable.close();
-const auAll = await db.auChecklist.toArray();
-const auOutHandle = await iCloudDirHandle.getFileHandle('au_checklist.json', { create: true });
-const auOutWritable = await auOutHandle.createWritable();
-await auOutWritable.write(JSON.stringify(auAll));
-await auOutWritable.close();
-const metaHandle = await iCloudDirHandle.getFileHandle('sync_meta.json', { create: true });
-const metaWritable = await metaHandle.createWritable();
-await metaWritable.write(JSON.stringify({ mode: effectiveMode, updatedAt: effectiveUpdatedAt }));
-await metaWritable.close();
-if (effectiveMode === 'minimal') {
-await iCloudDirHandle.removeEntry('images', { recursive: true }).catch(() => {});
-} else if (imgDir) {
-const keepFiles = new Set();
-const writeB64 = async (fname, dataUrl) => {
-if (!fname || !dataUrl) return;
-keepFiles.add(fname);
-const fh = await imgDir.getFileHandle(fname, { create: true });
-const w = await fh.createWritable();
-const res = await fetch(dataUrl);
-await w.write(await res.blob());
-await w.close();
-};
-for (const item of allItems) {
-const key = item.uuid || 'item_' + item.id;
-if (effectiveMode === 'partial') {
-const thumb = resolveListThumbnail(item);
-const thumbName = thumb === item.backImage ? key + '_back.jpg' : key + '_front.jpg';
-await writeB64(thumbName, thumb);
-} else if (effectiveMode === 'full') {
-await writeB64(key + '_front.jpg', item.frontImage);
-await writeB64(key + '_back.jpg', item.backImage);
-for (let i = 0; i < (item.extraImages || []).length; i++) {
-await writeB64(key + 'extra' + (i + 1) + '.jpg', item.extraImages[i]);
-}
-}
-}
-for await (const [fname] of imgDir.entries()) {
-if (!keepFiles.has(fname)) {
-await imgDir.removeEntry(fname).catch(() => {});
-}
-}
-}
-}
-await setSetting('syncState', { mode: effectiveMode, updatedAt: effectiveUpdatedAt });
-await setSetting('lastBackupDate', now);
-return effectiveMode;
-}
+
 async function getStorageEstimate() {
-if (navigator.storage && navigator.storage.estimate) {
-const { usage, quota } = await navigator.storage.estimate();
-return {
-usedMB: ((usage || 0) / (1024 * 1024)).toFixed(1),
-quotaMB: ((quota || 0) / (1024 * 1024)).toFixed(0)
-};
+  if (navigator.storage && navigator.storage.estimate) {
+    const { usage, quota } = await navigator.storage.estimate();
+    return {
+      usedMB: ((usage || 0) / (1024 * 1024)).toFixed(1),
+      quotaMB: ((quota || 0) / (1024 * 1024)).toFixed(0)
+    };
+  }
+  return { usedMB: 'N/A', quotaMB: 'N/A' };
 }
-return { usedMB: 'N/A', quotaMB: 'N/A' };
-}
+
 async function exportCollectionZip(onProgress) {
-const zip = new JSZip();
-const imgFolder = zip.folder('images');
-const items = await db.items.toArray();
-const auChecklist = await db.auChecklist.toArray();
-const csvRows = items.map((item, idx) => {
-if (onProgress) onProgress('Packing ' + (idx + 1) + ' of ' + items.length + '...');
-const row = serializeItemRow(item);
-if (item.frontImage) imgFolder.file(row.frontImageFile, item.frontImage.split(',')[1], { base64: true });
-if (item.backImage) imgFolder.file(row.backImageFile, item.backImage.split(',')[1], { base64: true });
-(item.extraImages || []).forEach((b64, eIdx) => {
-const key = item.uuid || 'item_' + item.id;
-imgFolder.file(key + 'extra' + (eIdx + 1) + '.jpg', b64.split(',')[1], { base64: true });
-});
-return row;
-});
-zip.file('collection.csv', Papa.unparse(csvRows));
-zip.file('au_checklist.json', JSON.stringify(auChecklist));
-if (onProgress) onProgress('Creating CoinList_Backup.zip...');
-const blob = await zip.generateAsync({ type: 'blob' });
-const url = URL.createObjectURL(blob);
-const a = document.createElement('a');
-a.href = url;
-a.download = 'CoinList_Backup_' + new Date().toISOString().slice(0, 10) + '.zip';
-a.click();
-URL.revokeObjectURL(url);
+  const zip = new JSZip();
+  const imgFolder = zip.folder('images');
+  const items = await db.items.toArray();
+  const auChecklist = await db.auChecklist.toArray();
+
+  const csvRows = items.map((item, idx) => {
+    if (onProgress) onProgress('Packing ' + (idx + 1) + ' of ' + items.length + '...');
+    const row = serializeItemRow(item);
+    if (item.frontImage) imgFolder.file(row.frontImageFile, item.frontImage.split(',')[1], { base64: true });
+    if (item.backImage) imgFolder.file(row.backImageFile, item.backImage.split(',')[1], { base64: true });
+    (item.extraImages || []).forEach((b64, eIdx) => {
+      const key = item.uuid || 'item_' + item.id;
+      imgFolder.file(key + '_extra_' + (eIdx + 1) + '.jpg', b64.split(',')[1], { base64: true });
+    });
+    return row;
+  });
+
+  zip.file('collection.csv', Papa.unparse(csvRows));
+  zip.file('au_checklist.json', JSON.stringify(auChecklist));
+
+  if (onProgress) onProgress('Creating CoinList_Backup.zip...');
+  const blob = await zip.generateAsync({ type: 'blob' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = 'CoinList_Backup_' + new Date().toISOString().slice(0, 10) + '.zip';
+  a.click();
+  URL.revokeObjectURL(url);
 }
+
 async function importCollectionZip(file, onProgress) {
-if (onProgress) onProgress('Reading backup ZIP...');
-const zip = await JSZip.loadAsync(file);
-const csvFile = zip.file('collection.csv');
-if (!csvFile) throw new Error('Invalid backup: collection.csv not found.');
-const parsed = Papa.parse(await csvFile.async('text'), { header: true, skipEmptyLines: true });
-const auFile = zip.file('au_checklist.json');
-if (auFile) {
-await db.auChecklist.bulkPut(JSON.parse(await auFile.async('text')));
+  if (onProgress) onProgress('Reading backup ZIP...');
+  const zip = await JSZip.loadAsync(file);
+  const csvFile = zip.file('collection.csv');
+  if (!csvFile) throw new Error('Invalid backup: collection.csv not found.');
+
+  const parsed = Papa.parse(await csvFile.async('text'), { header: true, skipEmptyLines: true });
+  const auFile = zip.file('au_checklist.json');
+  if (auFile) {
+    await db.auChecklist.bulkPut(JSON.parse(await auFile.async('text')));
+  }
+
+  const readImg = async (fileName) => {
+    if (!fileName) return '';
+    const f = zip.file('images/' + fileName);
+    if (!f) return '';
+    const b64 = await f.async('base64');
+    return 'data:image/jpeg;base64,' + b64;
+  };
+
+  for (let i = 0; i < parsed.data.length; i++) {
+    const row = parsed.data[i];
+    if (onProgress) onProgress('Restoring ' + (i + 1) + ' of ' + parsed.data.length + '...');
+
+    const uuid = row.uuid || crypto.randomUUID();
+    const existing = await db.items.where('uuid').equals(uuid).first();
+    const incomingVer = Number(row.version) || 1;
+    if (existing && (Number(existing.version) || 1) > incomingVer) continue;
+
+    const frontImage = (await readImg(row.frontImageFile)) || (existing && existing.frontImage) || '';
+    const backImage = (await readImg(row.backImageFile)) || (existing && existing.backImage) || '';
+    const extraNames = JSON.parse(row.extraImageFiles || '[]');
+    const extraImages = [];
+    for (const name of extraNames) {
+      const img = await readImg(name);
+      if (img) extraImages.push(img);
+    }
+
+    await db.items.put({
+      ...(existing || {}),
+      uuid,
+      batchId: row.batchId || '',
+      title: row.title,
+      category: row.category || 'coin',
+      isCommemorative: row.isCommemorative === 'true',
+      country: row.country,
+      denomination: row.denomination,
+      year: row.year,
+      mintmark: row.mintmark,
+      mintmarkVerified: row.mintmarkVerified === 'true',
+      mintage: row.mintage,
+      rarity: row.rarity || 'Common',
+      grade: row.grade,
+      gradeRank: Number(row.gradeRank) || parseGradeRank(row.grade),
+      metal: row.metal,
+      fineWeightOz: Number(row.fineWeightOz) || 0,
+      goldBullionAud: Number(row.goldBullionAud) || 0,
+      silverBullionAud: Number(row.silverBullionAud) || 0,
+      bullionAud: Number(row.bullionAud) || 0,
+      valueRangeAud: row.valueRangeAud,
+      valueAud: Number(row.valueAud) || 0,
+      confirmedErrors: JSON.parse(row.confirmedErrors || '[]'),
+      dismissedErrors: JSON.parse(row.dismissedErrors || '[]'),
+      pendingErrors: JSON.parse(row.pendingErrors || '[]'),
+      mintmarkGuide: JSON.parse(row.mintmarkGuide || 'null'),
+      checklistKey: row.checklistKey || '',
+      isSetItem: row.isSetItem === 'true',
+      subItems: JSON.parse(row.subItems || '[]'),
+      listThumbnailOverride: row.listThumbnailOverride === '' ? '' : (isNaN(Number(row.listThumbnailOverride)) ? row.listThumbnailOverride : Number(row.listThumbnailOverride)),
+      storageLocation: row.storageLocation || '',
+      tags: JSON.parse(row.tags || '[]'),
+      specialDetails: row.specialDetails || '',
+      notes: row.notes || '',
+      isSold: row.isSold === 'true',
+      version: incomingVer,
+      updatedAt: row.updatedAt || new Date().toISOString(),
+      createdAt: row.createdAt || new Date().toISOString(),
+      frontImage,
+      backImage,
+      extraImages
+    });
+  }
 }
-const readImg = async (fileName) => {
-if (!fileName) return '';
-const f = zip.file('images/' + fileName);
-if (!f) return '';
-const b64 = await f.async('base64');
-return 'data:image/jpeg;base64,' + b64;
-};
-for (let i = 0; i < parsed.data.length; i++) {
-const row = parsed.data[i];
-if (onProgress) onProgress('Restoring ' + (i + 1) + ' of ' + parsed.data.length + '...');
-const uuid = row.uuid || crypto.randomUUID();
-const existing = await db.items.where('uuid').equals(uuid).first();
-const incomingVer = Number(row.version) || 1;
-if (existing && (Number(existing.version) || 1) > incomingVer) continue;
-const frontImage = (await readImg(row.frontImageFile)) || (existing && existing.frontImage) || '';
-const backImage = (await readImg(row.backImageFile)) || (existing && existing.backImage) || '';
-const extraNames = JSON.parse(row.extraImageFiles || '[]');
-const extraImages = [];
-for (const name of extraNames) {
-const img = await readImg(name);
-if (img) extraImages.push(img);
-}
-await db.items.put({
-...(existing || {}),
-uuid,
-batchId: row.batchId || '',
-title: row.title,
-category: row.category || 'coin',
-isCommemorative: row.isCommemorative === 'true',
-country: row.country,
-denomination: row.denomination,
-year: row.year,
-mintmark: row.mintmark,
-mintmarkVerified: row.mintmarkVerified === 'true',
-mintage: row.mintage,
-rarity: row.rarity || 'Common',
-grade: row.grade,
-gradeRank: Number(row.gradeRank) || parseGradeRank(row.grade),
-metal: row.metal,
-fineWeightOz: Number(row.fineWeightOz) || 0,
-goldBullionAud: Number(row.goldBullionAud) || 0,
-silverBullionAud: Number(row.silverBullionAud) || 0,
-bullionAud: Number(row.bullionAud) || 0,
-valueRangeAud: row.valueRangeAud,
-valueAud: Number(row.valueAud) || 0,
-confirmedErrors: JSON.parse(row.confirmedErrors || '[]'),
-dismissedErrors: JSON.parse(row.dismissedErrors || '[]'),
-pendingErrors: JSON.parse(row.pendingErrors || '[]'),
-mintmarkGuide: JSON.parse(row.mintmarkGuide || 'null'),
-checklistKey: row.checklistKey || '',
-isSetItem: row.isSetItem === 'true',
-subItems: JSON.parse(row.subItems || '[]'),
-listThumbnailOverride: row.listThumbnailOverride === '' ? '' : (isNaN(Number(row.listThumbnailOverride)) ? row.listThumbnailOverride : Number(row.listThumbnailOverride)),
-storageLocation: row.storageLocation || '',
-tags: JSON.parse(row.tags || '[]'),
-specialDetails: row.specialDetails || '',
-notes: row.notes || '',
-isSold: row.isSold === 'true',
-version: incomingVer,
-updatedAt: row.updatedAt || new Date().toISOString(),
-createdAt: row.createdAt || new Date().toISOString(),
-frontImage,
-backImage,
-extraImages
-});
-}
-}
+
+
