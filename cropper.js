@@ -1,4 +1,4 @@
-// cropper.js — iPhone 16e Content-Aware Resolution, Auto/Manual Crop & Photo Inspector (Part 1 of 3)
+// cropper.js — Tighter Coin Edge Detection, Pinch-to-Zoom Cropper & Inspector (Part 1 of 3)
 
 function computeTargetDimensions(w, h, resolutionTier = 'coin') {
   if (resolutionTier === 'packaging') {
@@ -61,10 +61,10 @@ function rotateImageDataUrl(dataUrl, degrees, shape = 'coin', resolutionTier = '
 }
 
 function detectSubjectBounds(img, shape) {
-  const size = 160;
+  const size = 180;
   const scale = size / Math.max(img.width, img.height);
-  const w = Math.max(20, Math.round(img.width * scale));
-  const h = Math.max(20, Math.round(img.height * scale));
+  const w = Math.max(24, Math.round(img.width * scale));
+  const h = Math.max(24, Math.round(img.height * scale));
 
   const c = document.createElement('canvas');
   c.width = w;
@@ -73,39 +73,52 @@ function detectSubjectBounds(img, shape) {
   ctx.drawImage(img, 0, 0, w, h);
   const data = ctx.getImageData(0, 0, w, h).data;
 
+  // Sample outer border ring to ignore wood grain/textured backgrounds
   let bgR = 0, bgG = 0, bgB = 0, count = 0;
-  for (let x = 0; x < w; x++) {
-    for (const y of [0, 1, h - 2, h - 1]) {
-      const i = (y * w + x) * 4;
-      bgR += data[i];
-      bgG += data[i + 1];
-      bgB += data[i + 2];
-      count++;
+  const ring = Math.max(3, Math.round(Math.min(w, h) * 0.06));
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      if (x < ring || x >= w - ring || y < ring || y >= h - ring) {
+        const i = (y * w + x) * 4;
+        bgR += data[i];
+        bgG += data[i + 1];
+        bgB += data[i + 2];
+        count++;
+      }
     }
   }
   bgR /= count;
   bgG /= count;
   bgB /= count;
 
-  let minX = w, minY = h, maxX = 0, maxY = 0, hits = 0;
-  for (let y = 2; y < h - 2; y++) {
-    for (let x = 2; x < w - 2; x++) {
+  // Higher contrast threshold + central ROI weighting prevents wood-grain false positives
+  const cx0 = w * 0.5;
+  const cy0 = h * 0.5;
+  const maxDistFromCenter = Math.min(w, h) * 0.46;
+  let sumX = 0, sumY = 0, hits = 0;
+  let minX = w, minY = h, maxX = 0, maxY = 0;
+
+  for (let y = ring; y < h - ring; y++) {
+    for (let x = ring; x < w - ring; x++) {
+      if (shape === 'coin' && Math.hypot(x - cx0, y - cy0) > maxDistFromCenter) continue;
       const i = (y * w + x) * 4;
       const dist = Math.hypot(data[i] - bgR, data[i + 1] - bgG, data[i + 2] - bgB);
-      if (dist > 36) {
+      if (dist > 48) {
+        sumX += x;
+        sumY += y;
+        hits++;
         if (x < minX) minX = x;
         if (x > maxX) maxX = x;
         if (y < minY) minY = y;
         if (y > maxY) maxY = y;
-        hits++;
       }
     }
   }
 
-  if (hits < w * h * 0.04 || maxX <= minX || maxY <= minY) {
+  if (hits < w * h * 0.035 || maxX <= minX || maxY <= minY) {
     if (shape === 'coin') {
-      const r = Math.min(img.width, img.height) * 0.40;
-      return { cx: img.width / 2, cy: img.height / 2, r: r };
+      const r = Math.min(img.width, img.height) * 0.36;
+      return { cx: img.width / 2, cy: img.height / 2, r };
     }
     return { x: img.width * 0.06, y: img.height * 0.12, w: img.width * 0.88, h: img.height * 0.76 };
   }
@@ -117,20 +130,22 @@ function detectSubjectBounds(img, shape) {
   const bh = (maxY - minY) * inv;
 
   if (shape === 'coin') {
-    const r = Math.min(Math.max(bw, bh) * 0.52, Math.min(img.width, img.height) * 0.49);
-    const cx = Math.min(Math.max(bx + bw / 2, r), img.width - r);
-    const cy = Math.min(Math.max(by + bh / 2, r), img.height - r);
-    return { cx: cx, cy: cy, r: r };
+    const centroidX = (sumX / hits) * inv;
+    const centroidY = (sumY / hits) * inv;
+    const r = Math.min(Math.max(bw, bh) * 0.505, Math.min(img.width, img.height) * 0.48);
+    const cx = Math.min(Math.max(centroidX * 0.65 + (bx + bw / 2) * 0.35, r), img.width - r);
+    const cy = Math.min(Math.max(centroidY * 0.65 + (by + bh / 2) * 0.35, r), img.height - r);
+    return { cx, cy, r };
   } else {
-    const padX = bw * 0.025;
-    const padY = bh * 0.025;
+    const padX = bw * 0.02;
+    const padY = bh * 0.02;
     const x = Math.max(0, bx - padX);
     const y = Math.max(0, by - padY);
-    return { x: x, y: y, w: Math.min(img.width - x, bw + padX * 2), h: Math.min(img.height - y, bh + padY * 2) };
+    return { x, y, w: Math.min(img.width - x, bw + padX * 2), h: Math.min(img.height - y, bh + padY * 2) };
   }
 }
 // ============================================================================
-// cropper.js — Part 2 of 3: Auto-Crop & Interactive Cropper Modal UI
+// cropper.js — Part 2 of 3: Auto-Crop & Interactive Cropper Controls (+15/+45)
 // ============================================================================
 
 function autoCropDataUrl(dataUrl, shape = 'coin', resolutionTier = 'coin') {
@@ -207,6 +222,13 @@ function openInteractiveCropper(dataUrl, initialMode = 'coin', resolutionTier = 
       const rotSlider = el('input', { type: 'range', min: '-180', max: '180', step: '1', value: '0', className: 'flex-1 accent-amber-400' });
       const rotVal = el('b', { className: 'text-amber-300', text: '0°' });
 
+      const stepRotate = (deg) => {
+        rotation = ((rotation + deg + 180) % 360) - 180;
+        rotSlider.value = String(rotation);
+        rotVal.textContent = rotation + '°';
+        draw();
+      };
+
       const rectHeightRow = el('div', {
         className: (mode === 'rect' ? 'flex' : 'hidden') + ' items-center gap-2.5'
       }, [
@@ -215,11 +237,7 @@ function openInteractiveCropper(dataUrl, initialMode = 'coin', resolutionTier = 
         el('button', {
           className: 'text-xs bg-slate-800 border border-slate-600 px-2.5 py-1 rounded-lg text-slate-300',
           text: 'Full',
-          onclick: () => {
-            bounds = { x: 0, y: 0, w: img.width, h: img.height };
-            syncSliders();
-            draw();
-          }
+          onclick: () => { bounds = { x: 0, y: 0, w: img.width, h: img.height }; syncSliders(); draw(); }
         })
       ]);
 
@@ -233,36 +251,21 @@ function openInteractiveCropper(dataUrl, initialMode = 'coin', resolutionTier = 
           el('button', {
             className: 'text-xs bg-slate-800 border border-slate-600 px-2.5 py-1 rounded-lg text-amber-300',
             text: 'Auto-Fit',
-            onclick: () => {
-              bounds = detectSubjectBounds(img, mode);
-              rotation = 0;
-              rotSlider.value = '0';
-              rotVal.textContent = '0°';
-              syncSliders();
-              draw();
-            }
+            onclick: () => { bounds = detectSubjectBounds(img, mode); rotation = 0; rotSlider.value = '0'; rotVal.textContent = '0°'; syncSliders(); draw(); }
           })
         ]),
         rectHeightRow,
-        el('div', { className: 'flex items-center gap-2.5' }, [
-          el('span', { className: 'text-xs text-slate-400 w-14' }, ['Rotate ', rotVal]),
+        el('div', { className: 'flex items-center gap-2' }, [
+          el('span', { className: 'text-xs text-slate-400 w-14' }, ['Rot ', rotVal]),
           rotSlider,
-          el('button', {
-            className: 'text-xs bg-slate-800 border border-slate-600 px-2.5 py-1 rounded-lg text-slate-200',
-            text: '+90°',
-            onclick: () => {
-              rotation = ((rotation + 90 + 180) % 360) - 180;
-              rotSlider.value = String(rotation);
-              rotVal.textContent = rotation + '°';
-              draw();
-            }
-          })
+          el('button', { className: 'text-xs bg-slate-800 border border-slate-600 px-2 py-1 rounded-lg text-slate-200 font-semibold', text: '+15°', onclick: () => stepRotate(15) }),
+          el('button', { className: 'text-xs bg-slate-800 border border-slate-600 px-2 py-1 rounded-lg text-slate-200 font-semibold', text: '+45°', onclick: () => stepRotate(45) })
         ])
       ]);
 
       modal.replaceChildren(topBar, stage, bottomControls);
 // ============================================================================
-// cropper.js — Part 3A: Canvas Drawing, Drag/Slider Events & Crop Save
+// cropper.js — Part 3A: Two-Finger Pinch-to-Zoom, Drag & Sliders
 // ============================================================================
 
       const ctx = canvas.getContext('2d');
@@ -320,13 +323,64 @@ function openInteractiveCropper(dataUrl, initialMode = 'coin', resolutionTier = 
       let dragging = false;
       let lastX = 0;
       let lastY = 0;
+      let pinchStartDist = 0;
+      let pinchStartR = 0;
+      let pinchStartW = 0;
+      let pinchStartH = 0;
+
+      canvas.addEventListener('touchstart', (e) => {
+        if (e.touches.length === 2) {
+          dragging = false;
+          pinchStartDist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          if (mode === 'coin') pinchStartR = bounds.r;
+          else { pinchStartW = bounds.w; pinchStartH = bounds.h; }
+        }
+      }, { passive: true });
+
+      canvas.addEventListener('touchmove', (e) => {
+        if (e.touches.length === 2 && pinchStartDist > 0) {
+          e.preventDefault();
+          const dist = Math.hypot(
+            e.touches[0].clientX - e.touches[1].clientX,
+            e.touches[0].clientY - e.touches[1].clientY
+          );
+          // Pinch outward enlarges subject (smaller crop ring), pinch inward shrinks subject
+          const factor = pinchStartDist / Math.max(10, dist);
+          if (mode === 'coin') {
+            const maxR = Math.min(img.width, img.height) * 0.49;
+            bounds.r = Math.min(maxR, Math.max(maxR * 0.15, pinchStartR * factor));
+            bounds.cx = Math.min(Math.max(bounds.cx, bounds.r), img.width - bounds.r);
+            bounds.cy = Math.min(Math.max(bounds.cy, bounds.r), img.height - bounds.r);
+          } else {
+            const cx = bounds.x + bounds.w / 2;
+            const cy = bounds.y + bounds.h / 2;
+            bounds.w = Math.min(img.width * 0.98, Math.max(img.width * 0.15, pinchStartW * factor));
+            bounds.h = Math.min(img.height * 0.98, Math.max(img.height * 0.15, pinchStartH * factor));
+            bounds.x = Math.min(Math.max(cx - bounds.w / 2, 0), img.width - bounds.w);
+            bounds.y = Math.min(Math.max(cy - bounds.h / 2, 0), img.height - bounds.h);
+          }
+          syncSliders();
+          draw();
+        }
+      }, { passive: false });
+
+      canvas.addEventListener('touchend', () => { pinchStartDist = 0; });
+
       canvas.addEventListener('pointerdown', (e) => {
+        if (pinchStartDist > 0) return;
         dragging = true;
         lastX = e.clientX;
         lastY = e.clientY;
       });
+// ============================================================================
+// cropper.js — Final Part 3B: Pointer Move, Sliders, Save & Photo Inspector
+// ============================================================================
+
       window.addEventListener('pointermove', (e) => {
-        if (!dragging) return;
+        if (!dragging || pinchStartDist > 0) return;
         const ratio = canvas.width / img.width;
         const dx = (e.clientX - lastX) / ratio;
         const dy = (e.clientY - lastY) / ratio;
@@ -341,9 +395,7 @@ function openInteractiveCropper(dataUrl, initialMode = 'coin', resolutionTier = 
         }
         draw();
       });
-      window.addEventListener('pointerup', () => {
-        dragging = false;
-      });
+      window.addEventListener('pointerup', () => { dragging = false; });
 
       scaleSlider.oninput = () => {
         const pct = Number(scaleSlider.value) / 100;
@@ -359,10 +411,6 @@ function openInteractiveCropper(dataUrl, initialMode = 'coin', resolutionTier = 
         draw();
       };
 
-// ============================================================================
-// cropper.js — Final Part 3B: Height/Rotation Sliders, Crop Save & Photo Inspector
-// ============================================================================
-
       heightSlider.oninput = () => {
         if (mode !== 'rect') return;
         const pct = Number(heightSlider.value) / 100;
@@ -372,38 +420,27 @@ function openInteractiveCropper(dataUrl, initialMode = 'coin', resolutionTier = 
         draw();
       };
 
-      rotSlider.oninput = () => {
-        rotation = Number(rotSlider.value);
-        rotVal.textContent = rotation + '°';
-        draw();
-      };
+      rotSlider.oninput = () => { rotation = Number(rotSlider.value); rotVal.textContent = rotation + '°'; draw(); };
 
       modeCoinBtn.onclick = () => {
-        mode = 'coin';
-        bounds = detectSubjectBounds(img, 'coin');
+        mode = 'coin'; bounds = detectSubjectBounds(img, 'coin');
         modeCoinBtn.className = 'px-3 py-1 rounded-md font-semibold bg-amber-400 text-slate-950';
         modeRectBtn.className = 'px-3 py-1 rounded-md font-semibold text-slate-300';
-        rectHeightRow.classList.add('hidden');
-        rectHeightRow.classList.remove('flex');
-        syncSliders();
-        draw();
+        rectHeightRow.classList.add('hidden'); rectHeightRow.classList.remove('flex');
+        syncSliders(); draw();
       };
 
       modeRectBtn.onclick = () => {
-        mode = 'rect';
-        bounds = detectSubjectBounds(img, 'rect');
+        mode = 'rect'; bounds = detectSubjectBounds(img, 'rect');
         modeRectBtn.className = 'px-3 py-1 rounded-md font-semibold bg-amber-400 text-slate-950';
         modeCoinBtn.className = 'px-3 py-1 rounded-md font-semibold text-slate-300';
-        rectHeightRow.classList.remove('hidden');
-        rectHeightRow.classList.add('flex');
-        syncSliders();
-        draw();
+        rectHeightRow.classList.remove('hidden'); rectHeightRow.classList.add('flex');
+        syncSliders(); draw();
       };
 
       document.getElementById('crop-save-btn').onclick = () => {
         const rotCanvas = document.createElement('canvas');
-        rotCanvas.width = img.width;
-        rotCanvas.height = img.height;
+        rotCanvas.width = img.width; rotCanvas.height = img.height;
         const rctx = rotCanvas.getContext('2d');
         rctx.translate(img.width / 2, img.height / 2);
         rctx.rotate((rotation * Math.PI) / 180);
@@ -412,26 +449,19 @@ function openInteractiveCropper(dataUrl, initialMode = 'coin', resolutionTier = 
         const out = document.createElement('canvas');
         if (mode === 'coin') {
           const dim = computeTargetDimensions(bounds.r * 2, bounds.r * 2, 'coin');
-          out.width = dim.width;
-          out.height = dim.width;
+          out.width = dim.width; out.height = dim.width;
           const octx = out.getContext('2d');
-          octx.fillStyle = '#2C313A';
-          octx.fillRect(0, 0, out.width, out.height);
-          octx.beginPath();
-          octx.arc(out.width / 2, out.height / 2, out.width / 2, 0, Math.PI * 2);
-          octx.clip();
+          octx.fillStyle = '#2C313A'; octx.fillRect(0, 0, out.width, out.height);
+          octx.beginPath(); octx.arc(out.width / 2, out.height / 2, out.width / 2, 0, Math.PI * 2); octx.clip();
           octx.drawImage(rotCanvas, bounds.cx - bounds.r, bounds.cy - bounds.r, bounds.r * 2, bounds.r * 2, 0, 0, out.width, out.height);
         } else {
           const tier = resolutionTier === 'coin' ? 'banknote_or_set' : resolutionTier;
           const dim = computeTargetDimensions(bounds.w, bounds.h, tier);
-          out.width = dim.width;
-          out.height = dim.height;
+          out.width = dim.width; out.height = dim.height;
           const octx = out.getContext('2d');
           octx.drawImage(rotCanvas, bounds.x, bounds.y, bounds.w, bounds.h, 0, 0, out.width, out.height);
         }
-
-        const finalJpeg = out.toDataURL('image/jpeg', 0.9);
-        closeCropper(finalJpeg);
+        closeCropper(out.toDataURL('image/jpeg', 0.9));
       };
     };
     img.src = dataUrl;
@@ -454,28 +484,15 @@ function openPhotoInspector(imageSrc, caption = '') {
     ])
   ]);
 
-  const imgEl = el('img', {
-    id: 'lb-img', src: imageSrc,
-    style: 'width: 100vw; max-width: none; transition: width 0.15s ease;',
-    className: 'select-none'
-  });
-
-  const scrollArea = el('div', {
-    id: 'lb-scroll',
-    className: 'flex-1 overflow-auto flex items-center justify-center bg-[#2C313A] touch-pan-x touch-pan-y'
-  }, [imgEl]);
-
+  const imgEl = el('img', { id: 'lb-img', src: imageSrc, style: 'width: 100vw; max-width: none; transition: width 0.15s ease;', className: 'select-none' });
+  const scrollArea = el('div', { id: 'lb-scroll', className: 'flex-1 overflow-auto flex items-center justify-center bg-[#2C313A] touch-pan-x touch-pan-y' }, [imgEl]);
   const slider = el('input', { id: 'lb-slider', type: 'range', min: '100', max: '200', value: '100', className: 'flex-1 accent-amber-400' });
   const pctLabel = el('span', { id: 'lb-pct', className: 'text-xs font-mono text-amber-300 w-10 text-right', text: '1.0x' });
 
   const bottomBar = el('div', {
     className: 'bg-slate-900/90 border-t border-slate-800 px-4 py-3 flex items-center gap-3 text-white',
     style: 'padding-bottom: calc(env(safe-area-inset-bottom) + 10px);'
-  }, [
-    el('span', { className: 'text-xs text-slate-400', text: 'Zoom' }),
-    slider,
-    pctLabel
-  ]);
+  }, [el('span', { className: 'text-xs text-slate-400', text: 'Zoom' }), slider, pctLabel]);
 
   modal.replaceChildren(topBar, scrollArea, bottomBar);
 
@@ -485,12 +502,11 @@ function openPhotoInspector(imageSrc, caption = '') {
     imgEl.style.width = clamped + 'vw';
     pctLabel.textContent = (clamped / 100).toFixed(1) + 'x';
   };
-
   slider.oninput = () => setZoom(Number(slider.value));
   document.getElementById('lb-zoom-toggle').onclick = () => setZoom(Number(slider.value) < 150 ? 200 : 100);
   imgEl.ondblclick = () => setZoom(Number(slider.value) < 150 ? 200 : 100);
-  document.getElementById('lb-close').onclick = () => {
-    modal.classList.add('hidden');
-    modal.replaceChildren();
-  };
+  document.getElementById('lb-close').onclick = () => { modal.classList.add('hidden'); modal.replaceChildren(); };
 }
+
+
+
