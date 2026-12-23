@@ -1,6 +1,6 @@
-// ai.js — Google Gemini API Service for CoinList (Phase 1 — Part 1 of 3)
+// ai.js — Google Gemini API Service for CoinList (Updated Model Fallback — Part 1 of 3)
 
-const GEMINI_MODEL = 'gemini-2.5-flash';
+const GEMINI_MODELS = ['gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-2.5-flash-lite'];
 
 async function callGemini({ prompt, images = [], jsonMode = true }) {
   const apiKey = await getSetting('geminiApiKey', '');
@@ -18,29 +18,37 @@ async function callGemini({ prompt, images = [], jsonMode = true }) {
   }
 
   const host = ['generativelanguage', 'googleapis', 'com'].join('.');
-  const endpoint = 'https://' + host + '/v1beta/models/' +
-    GEMINI_MODEL + ':generateContent?key=' + encodeURIComponent(apiKey);
+  let lastError = null;
 
-  const res = await fetch(endpoint, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ parts }],
-      generationConfig: {
-        temperature: 0.2,
-        ...(jsonMode ? { responseMimeType: 'application/json' } : {})
-      }
-    })
-  });
+  for (let i = 0; i < GEMINI_MODELS.length; i++) {
+    const model = GEMINI_MODELS[i];
+    const endpoint = 'https://' + host + '/v1beta/models/' +
+      model + ':generateContent?key=' + encodeURIComponent(apiKey);
 
-  if (!res.ok) {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ parts }],
+        generationConfig: {
+          temperature: 0.2,
+          ...(jsonMode ? { responseMimeType: 'application/json' } : {})
+        }
+      })
+    });
+
+    if (res.ok) {
+      const json = await res.json();
+      const text = (json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0] && json.candidates[0].content.parts[0].text) || '';
+      return jsonMode ? JSON.parse(text) : text;
+    }
+
     const errText = await res.text();
-    throw new Error('Gemini API Error (' + res.status + '): ' + errText.slice(0, 140));
+    lastError = new Error('Gemini API Error (' + res.status + '): ' + errText.slice(0, 140));
+    if (res.status !== 404) throw lastError;
   }
 
-  const json = await res.json();
-  const text = (json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0] && json.candidates[0].content.parts[0].text) || '';
-  return jsonMode ? JSON.parse(text) : text;
+  throw lastError;
 }
 
 async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subjectType = 'coin' }) {
@@ -311,4 +319,3 @@ async function aiRefreshChecklistAndDiscoverNew(unownedEntries, existingKeys, on
 
   return { priceUpdates, newEntries };
 }
-
