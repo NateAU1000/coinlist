@@ -1,4 +1,4 @@
-// ai.js — Google Gemini API Service for CoinList (Phase 1 — Complete)
+// ai.js — Google Gemini API Service for CoinList (Phase 1 — Part 1 of 3)
 
 const GEMINI_MODEL = 'gemini-2.5-flash';
 
@@ -43,7 +43,6 @@ async function callGemini({ prompt, images = [], jsonMode = true }) {
   return jsonMode ? JSON.parse(text) : text;
 }
 
-// 1. Identify & Grade from 1 or 2 photos (+ extra images)
 async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subjectType = 'coin' }) {
   const sideCount = [frontImage, backImage].filter(Boolean).length;
   const sideNote = sideCount === 1
@@ -105,8 +104,10 @@ async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subject
   const images = [frontImage, backImage, ...extraImages.slice(0, 4)].filter(Boolean);
   return await callGemini({ prompt, images, jsonMode: true });
 }
+// ============================================================================
+// ai.js — Part 2 of 3: Unified Re-Grade/Re-Price & Global Collection Re-Price
+// ============================================================================
 
-// 2. Unified Re-Grade & Re-Price Single Item
 async function aiRegradeAndRepriceItem(item) {
   const images = [item.frontImage, item.backImage, ...(item.extraImages || [])].filter(Boolean);
   const confirmedErrText = (item.confirmedErrors || [])
@@ -139,7 +140,6 @@ async function aiRegradeAndRepriceItem(item) {
   return await callGemini({ prompt, images, jsonMode: true });
 }
 
-// 3. Global Re-Price All Collection Items
 async function aiBulkRevalueCollection(items, onProgress) {
   const activeItems = items.filter((i) => !i.isSold);
   if (!activeItems.length) return [];
@@ -176,8 +176,10 @@ async function aiBulkRevalueCollection(items, onProgress) {
   }
   return updates;
 }
+// ============================================================================
+// ai.js — Final Part 3 of 3: Noodling Check, Needed Specs & AU Refresh
+// ============================================================================
 
-// 4. Read-Only Noodling Mode Check
 async function aiNoodleCheck({ snapshotImage, denomination, ownedItems, catalogEntries }) {
   const prompt = [
     'You are helping an Australian coin collector noodle through circulated ' + denomination + ' coins.',
@@ -205,100 +207,108 @@ async function aiNoodleCheck({ snapshotImage, denomination, ownedItems, catalogE
   );
 
   const ownedKeys = new Set(matchingOwned.map((m) => m.checklistKey));
-const unownedSpecialVariants = matchingCatalog.filter(
-(c) => !ownedKeys.has(c.key) && (c.entryType === 'error' || c.entryType === 'mintmark' || c.entryType === 'commemorative')
-);
-let flag = 'SKIP';
-let reason = 'Already owned at equal or higher grade';
-let bestOwnedGrade = 'None';
-if (matchingOwned.length === 0) {
-flag = 'NEEDED';
-reason = 'Missing ' + detected.year + ' ' + denomination + ' from AU List';
-} else {
-matchingOwned.sort((a, b) => (b.gradeRank || 0) - (a.gradeRank || 0));
-bestOwnedGrade = matchingOwned[0].grade || 'Unknown';
-if (detected.errorSpotted || detected.rarity === 'Rare' || detected.rarity === 'Key Date' || Number(detected.estimatedValueAud) >= 15) {
-flag = 'RARE';
-reason = detected.errorSpotted ? 'Possible Error: ' + detected.errorSpotted : 'High Value / ' + detected.rarity + ' issue';
-} else if (newRank > (matchingOwned[0].gradeRank || 0)) {
-flag = 'UPGRADE';
-reason = 'Higher grade (' + detected.grade + ') than your best (' + bestOwnedGrade + ')';
-} else if (unownedSpecialVariants.length > 0) {
-flag = 'POTENTIAL';
-reason = 'Check for needed variant: ' + unownedSpecialVariants.map((v) => v.shortLabel).join(', ');
+  const unownedSpecialVariants = matchingCatalog.filter(
+    (c) => !ownedKeys.has(c.key) && (c.entryType === 'error' || c.entryType === 'mintmark' || c.entryType === 'commemorative')
+  );
+
+  let flag = 'SKIP';
+  let reason = 'Already owned at equal or higher grade';
+  let bestOwnedGrade = 'None';
+
+  if (matchingOwned.length === 0) {
+    flag = 'NEEDED';
+    reason = 'Missing ' + detected.year + ' ' + denomination + ' from AU List';
+  } else {
+    matchingOwned.sort((a, b) => (b.gradeRank || 0) - (a.gradeRank || 0));
+    bestOwnedGrade = matchingOwned[0].grade || 'Unknown';
+    if (detected.errorSpotted || detected.rarity === 'Rare' || detected.rarity === 'Key Date' || Number(detected.estimatedValueAud) >= 15) {
+      flag = 'RARE';
+      reason = detected.errorSpotted ? 'Possible Error: ' + detected.errorSpotted : 'High Value / ' + detected.rarity + ' issue';
+    } else if (newRank > (matchingOwned[0].gradeRank || 0)) {
+      flag = 'UPGRADE';
+      reason = 'Higher grade (' + detected.grade + ') than your best (' + bestOwnedGrade + ')';
+    } else if (unownedSpecialVariants.length > 0) {
+      flag = 'POTENTIAL';
+      reason = 'Check for needed variant: ' + unownedSpecialVariants.map((v) => v.shortLabel).join(', ');
+    }
+  }
+  return { ...detected, flag, reason, bestOwnedGrade };
 }
-}
-return { ...detected, flag, reason, bestOwnedGrade };
-}
-// 5. Fetch Detailed Specs, Mid-Grade vs UNC Rough Costing & Spot Guide for Needed AU Checklist Coin
+
 async function aiFetchNeededCoinSpecs(entry) {
-const prompt = [
-'Provide accurate numismatic reference details for this Australian circulated coin:',
-'System: ' + entry.system + ' (' + entry.denomination + ')',
-'Year / Issue: ' + entry.year + ' — ' + entry.label,
-'Mintmark: ' + (entry.mintmark || 'None'),
-'Type: ' + entry.entryType,
-'Return JSON:',
-'{',
-'  "mintage": "Official mintage figure",',
-'  "composition": "Metal composition & weight e.g. 92.5% Silver • 11.31g",',
-'  "designer": "Obverse & reverse designers",',
-'  "midGradeAud": 0.0,',
-'  "uncGradeAud": 0.0,',
-'  "howToSpot": "Clear guide explaining design features, mintmark position, or how to spot the error",',
-'  "svgVisual": ""',
-'}',
-'All prices in AUD.'
-].join('\n');
-return await callGemini({ prompt, images: [], jsonMode: true });
+  const prompt = [
+    'Provide accurate numismatic reference details for this Australian circulated coin:',
+    'System: ' + entry.system + ' (' + entry.denomination + ')',
+    'Year / Issue: ' + entry.year + ' — ' + entry.label,
+    'Mintmark: ' + (entry.mintmark || 'None'),
+    'Type: ' + entry.entryType,
+    'Return JSON:',
+    '{',
+    '  "mintage": "Official mintage figure",',
+    '  "composition": "Metal composition & weight e.g. 92.5% Silver • 11.31g",',
+    '  "designer": "Obverse & reverse designers",',
+    '  "midGradeAud": 0.0,',
+    '  "uncGradeAud": 0.0,',
+    '  "howToSpot": "Clear guide explaining design features, mintmark position, or how to spot the error",',
+    '  "svgVisual": ""',
+    '}',
+    'All prices in AUD.'
+  ].join('\n');
+
+  return await callGemini({ prompt, images: [], jsonMode: true });
 }
-// 6. Refresh Unowned AU Checklist Purchase Costs AND Discover Any Newly Issued Circulating AU Coins/Errors
+
 async function aiRefreshChecklistAndDiscoverNew(unownedEntries, existingKeys, onProgress) {
-const priceUpdates = [];
-for (let i = 0; i < unownedEntries.length; i += 30) {
-const chunk = unownedEntries.slice(i, i + 30);
-if (onProgress) {
-onProgress('Pricing unowned coins ' + (i + 1) + '–' + Math.min(i + 30, unownedEntries.length) + ' of ' + unownedEntries.length + '...');
+  const priceUpdates = [];
+  for (let i = 0; i < unownedEntries.length; i += 30) {
+    const chunk = unownedEntries.slice(i, i + 30);
+    if (onProgress) {
+      onProgress('Pricing unowned coins ' + (i + 1) + '–' + Math.min(i + 30, unownedEntries.length) + ' of ' + unownedEntries.length + '...');
+    }
+    const mappedChunk = chunk.map((e) => ({
+      key: e.key,
+      label: e.year + ' ' + e.denomination + ' ' + e.label + ' (' + (e.mintmark || 'No MM') + ')'
+    }));
+    const prompt = [
+      'Return current typical purchase prices in AUD (for a nice circulated mid-grade example AND an uncirculated UNC example) for each unowned Australian coin below:',
+      JSON.stringify(mappedChunk),
+      'Return JSON array:',
+      '[{ "key": "...", "priceAud": 0.0, "uncPriceAud": 0.0 }]'
+    ].join('\n');
+
+    const res = await callGemini({ prompt, images: [], jsonMode: true });
+    if (Array.isArray(res)) priceUpdates.push(...res);
+  }
+
+  if (onProgress) onProgress('Checking for newly issued Australian circulating coins & errors...');
+  const discoveryPrompt = [
+    'Check for any newly issued Australian circulating coins (such as recent 2024-2026 King Charles III circulating commemoratives, coloured $2 coins, $1 commemoratives, or newly documented major Australian circulating errors) that might not yet be in a standard 1910-2026 checklist.',
+    'Existing keys sample: ' + existingKeys.slice(-20).join(', ') + '.',
+    'Return JSON array of any new entries (or empty array [] if none):',
+    '[',
+    '  {',
+    '    "key": "AU_DEC_2D_2026_NEWISSUE",',
+    '    "system": "Decimal",',
+    '    "denomination": "$2",',
+    '    "year": "2026",',
+    '    "mintmark": "None",',
+    '    "label": "Full official coin title",',
+    '    "shortLabel": "Short label",',
+    '    "entryType": "commemorative | error | standard",',
+    '    "isDistinctDesign": true,',
+    '    "defaultPriceAud": 5.0',
+    '  }',
+    ']'
+  ].join('\n');
+
+  let newEntries = [];
+  try {
+    const disc = await callGemini({ prompt: discoveryPrompt, images: [], jsonMode: true });
+    if (Array.isArray(disc)) {
+      newEntries = disc.filter((d) => d.key && !existingKeys.includes(d.key));
+    }
+  } catch (_) {}
+
+  return { priceUpdates, newEntries };
 }
-const mappedChunk = chunk.map((e) => ({
-key: e.key,
-label: e.year + ' ' + e.denomination + ' ' + e.label + ' (' + (e.mintmark || 'No MM') + ')'
-}));
-const prompt = [
-'Return current typical purchase prices in AUD (for a nice circulated mid-grade example AND an uncirculated UNC example) for each unowned Australian coin below:',
-JSON.stringify(mappedChunk),
-'Return JSON array:',
-'[{ "key": "...", "priceAud": 0.0, "uncPriceAud": 0.0 }]'
-].join('\n');
-const res = await callGemini({ prompt, images: [], jsonMode: true });
-if (Array.isArray(res)) priceUpdates.push(...res);
-}
-if (onProgress) onProgress('Checking for newly issued Australian circulating coins & errors...');
-const discoveryPrompt = [
-'Check for any newly issued Australian circulating coins (such as recent 2024-2026 King Charles III circulating commemoratives, coloured $2 coins, $1 commemoratives, or newly documented major Australian circulating errors) that might not yet be in a standard 1910-2026 checklist.',
-'Existing keys sample: ' + existingKeys.slice(-20).join(', ') + '.',
-'Return JSON array of any new entries (or empty array [] if none):',
-'[',
-'  {',
-'    "key": "AU_DEC_2D_2026_NEWISSUE",',
-'    "system": "Decimal",',
-'    "denomination": "$2",',
-'    "year": "2026",',
-'    "mintmark": "None",',
-'    "label": "Full official coin title",',
-'    "shortLabel": "Short label",',
-'    "entryType": "commemorative | error | standard",',
-'    "isDistinctDesign": true,',
-'    "defaultPriceAud": 5.0',
-'  }',
-']'
-].join('\n');
-let newEntries = [];
-try {
-const disc = await callGemini({ prompt: discoveryPrompt, images: [], jsonMode: true });
-if (Array.isArray(disc)) {
-newEntries = disc.filter((d) => d.key && !existingKeys.includes(d.key));
-}
-} catch (_) {}
-return { priceUpdates, newEntries };
-}
+
