@@ -177,41 +177,71 @@ function buildStarterAuCatalogArray() {
   for (const item5 of c5d) {
     add({ key: 'AU_DEC_5D_' + item5.year, system: 'Decimal', denomination: '$5', year: item5.year, label: item5.label, shortLabel: item5.shortLabel, entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: item5.price });
   }
-  const preSeed = [
-    { denomination: 'Halfpenny', year: 1911, mintmark: 'London', label: '1911 Halfpenny (London)', entryType: 'standard', defaultPriceAud: 12 },
+  const skipPre = {
+    Halfpenny:,
+    Penny:,
+    Threepence:,
+    Sixpence:,
+    Shilling:,
+    Florin: [1920, 1929, 1930, 1937, 1948, 1949, 1950, 1955]
+  };
+  const preRanges = [
+    { denom: 'Halfpenny', start: 1911, end: 1964, price: 3 },
+    { denom: 'Penny', start: 1911, end: 1964, price: 3 },
+    { denom: 'Threepence', start: 1910, end: 1964, price: 4 },
+    { denom: 'Sixpence', start: 1910, end: 1963, price: 5 },
+    { denom: 'Shilling', start: 1910, end: 1963, price: 8 },
+    { denom: 'Florin', start: 1910, end: 1963, price: 14 }
+  ];
+  const preCommem = {
+    'Halfpenny_1939': '1939 Kangaroo Reverse Halfpenny',
+    'Penny_1938': '1938 First Kangaroo Reverse Penny',
+    'Shilling_1938': '1938 First Merino Ram Shilling',
+    'Florin_1927': '1927 Canberra Parliament House Florin',
+    'Florin_1934': '1934-35 Melbourne Centenary Florin',
+    'Florin_1951': '1951 Federation Jubilee Florin',
+    'Florin_1954': '1954 Royal Visit Lion & Kangaroo Florin'
+  };
+  const preKeyPrices = {
+    'Halfpenny_1923': 1600, 'Penny_1930': 18500, 'Penny_1925': 140, 'Penny_1946': 65,
+    'Threepence_1915': 35, 'Sixpence_1918': 25, 'Shilling_1915': 30, 'Shilling_1921': 45,
+    'Shilling_1933': 65, 'Florin_1914': 55, 'Florin_1915': 75, 'Florin_1932': 380, 'Florin_1934': 450
+  };
+
+  for (const r of preRanges) {
+    for (let y = r.start; y <= r.end; y++) {
+      if ((skipPre[r.denom] || []).includes(y)) continue;
+      const tag = r.denom + '_' + y;
+      const comm = preCommem[tag];
+      const keyPrice = preKeyPrices[tag];
+      add({
+        key: 'AU_PRE_' + r.denom.toUpperCase() + '_' + y,
+        system: 'PreDecimal',
+        denomination: r.denom,
+        year: y,
+        label: comm || (y + ' ' + r.denom),
+        shortLabel: comm || (y + ' ' + r.denom),
+        entryType: comm ? 'commemorative' : (keyPrice ? 'mintmark' : 'standard'),
+        isDistinctDesign: Boolean(comm || keyPrice),
+        defaultPriceAud: keyPrice || r.price
+      });
+    }
+  }
+
+  const preExtra = [
     { denomination: 'Halfpenny', year: 1916, mintmark: 'Calcutta (I)', label: '1916 Halfpenny Mule (1/4 Anna Obverse)', shortLabel: '1916 Mule', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 3500 },
-    { denomination: 'Halfpenny', year: 1923, mintmark: 'Melbourne', label: '1923 Key Date Halfpenny', shortLabel: '1923 Key Date', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: 1600 },
-    { denomination: 'Halfpenny', year: 1939, mintmark: 'Melbourne', label: '1939 Kangaroo Reverse Halfpenny', shortLabel: '1939 Roo Rev', entryType: 'standard', defaultPriceAud: 15 },
     { denomination: 'Halfpenny', year: 1942, mintmark: 'Bombay (I)', label: '1942 (I) Bombay Mint Halfpenny', entryType: 'mintmark', defaultPriceAud: 6 },
-    { denomination: 'Halfpenny', year: 1951, mintmark: 'London (PL)', label: '1951 (PL) London Mint Halfpenny', entryType: 'mintmark', defaultPriceAud: 5 },
-    { denomination: 'Penny', year: 1911, mintmark: 'London', label: '1911 Penny (London)', entryType: 'standard', defaultPriceAud: 10 },
     { denomination: 'Penny', year: 1920, mintmark: 'Sydney', label: '1920 Sydney Mint Penny', entryType: 'mintmark', defaultPriceAud: 14 },
-    { denomination: 'Penny', year: 1930, mintmark: 'Melbourne', label: '1930 Key Date Penny', shortLabel: '1930 Penny', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: 18500 },
     { denomination: 'Penny', year: 1933, mintmark: 'Melbourne', label: '1933/2 Overdate Penny Error', shortLabel: '1933/2 Overdate', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 95 },
-    { denomination: 'Penny', year: 1938, mintmark: 'Melbourne', label: '1938 George VI Kangaroo Penny', entryType: 'standard', defaultPriceAud: 5 },
     { denomination: 'Penny', year: 1942, mintmark: 'Perth (Y.)', label: '1942 (Y.) Perth Mint Penny', entryType: 'mintmark', defaultPriceAud: 5 },
-    { denomination: 'Threepence', year: 1910, mintmark: 'London', label: '1910 Edward VII Threepence', entryType: 'standard', defaultPriceAud: 18 },
     { denomination: 'Threepence', year: 1922, mintmark: 'Melbourne', label: '1922/1 Overdate Threepence Error', shortLabel: '1922/1 Overdate', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 2200 },
-    { denomination: 'Threepence', year: 1938, mintmark: 'Melbourne', label: '1938 George VI Wheat Ears Threepence', entryType: 'standard', defaultPriceAud: 6 },
     { denomination: 'Threepence', year: 1942, mintmark: 'Denver (D)', label: '1942 (D) Denver Mint Threepence', entryType: 'mintmark', defaultPriceAud: 8 },
-    { denomination: 'Threepence', year: 1942, mintmark: 'San Francisco (S)', label: '1942 (S) San Francisco Threepence', entryType: 'mintmark', defaultPriceAud: 8 },
-    { denomination: 'Sixpence', year: 1910, mintmark: 'London', label: '1910 Edward VII Sixpence', entryType: 'standard', defaultPriceAud: 24 },
     { denomination: 'Sixpence', year: 1942, mintmark: 'Denver (D)', label: '1942 (D) Denver Mint Sixpence', entryType: 'mintmark', defaultPriceAud: 10 },
-    { denomination: 'Shilling', year: 1910, mintmark: 'London', label: '1910 Edward VII Shilling', entryType: 'standard', defaultPriceAud: 35 },
-    { denomination: 'Shilling', year: 1921, mintmark: 'Sydney (Star)', label: '1921 Star Sydney Shilling', entryType: 'mintmark', defaultPriceAud: 45 },
-    { denomination: 'Shilling', year: 1938, mintmark: 'Melbourne', label: '1938 Merino Ram Shilling', entryType: 'standard', defaultPriceAud: 12 },
-    { denomination: 'Florin', year: 1910, mintmark: 'London', label: '1910 Edward VII Florin', entryType: 'standard', defaultPriceAud: 65 },
-    { denomination: 'Florin', year: 1927, mintmark: 'Melbourne', label: '1927 Canberra Parliament House Florin', shortLabel: '1927 Canberra', entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: 38 },
-    { denomination: 'Florin', year: 1934, mintmark: 'Melbourne', label: '1934-35 Melbourne Centenary Florin', shortLabel: '1934 Centenary', entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: 450 },
-    { denomination: 'Florin', year: 1938, mintmark: 'Melbourne', label: '1938 George VI Coat of Arms Florin', entryType: 'standard', defaultPriceAud: 18 },
-    { denomination: 'Florin', year: 1951, mintmark: 'Melbourne', label: '1951 Federation Jubilee Florin', shortLabel: '1951 Jubilee', entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: 22 },
-    { denomination: 'Florin', year: 1954, mintmark: 'Melbourne', label: '1954 Royal Visit Lion & Kangaroo Florin', shortLabel: '1954 Royal Visit', entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: 20 },
     { denomination: 'Crown', year: 1937, mintmark: 'Melbourne', label: '1937 George VI Coronation Crown', shortLabel: '1937 Crown', entryType: 'standard', defaultPriceAud: 65 },
     { denomination: 'Crown', year: 1938, mintmark: 'Melbourne', label: '1938 Key Date Crown', shortLabel: '1938 Key Crown', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: 260 },
     { denomination: 'Sovereign', year: 1911, mintmark: 'Sydney (S)', label: '1911-S George V Gold Sovereign', shortLabel: '1911-S Sovereign', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: 1150 }
   ];
-
-  for (const p of preSeed) {
+  for (const p of preExtra) {
     add({
       key: 'AU_PRE_' + p.denomination.toUpperCase().replace(/\s+/g, '') + '_' + p.year + '_' + p.mintmark.toUpperCase().replace(/[^A-Z0-9]/g, ''),
       system: 'PreDecimal',
@@ -224,4 +254,138 @@ function buildStarterAuCatalogArray() {
 
 const AU_CATALOG = buildStarterAuCatalogArray();
 const AU_CATALOG_MAP = Object.fromEntries(AU_CATALOG.map((e) => [e.key, e]));
+async function getLiveAuChecklist() {
+  if (db.auChecklist) {
+    const existing = await db.auChecklist.toArray();
+    const existingMap = new Map(existing.map((e) => [e.key, e]));
+    if (typeof AU_CATALOG !== 'undefined') {
+      const toPut = [];
+      for (const catEntry of AU_CATALOG) {
+        const cur = existingMap.get(catEntry.key);
+        if (!cur) {
+          toPut.push(catEntry);
+        } else {
+          const y = parseInt(cur.year, 10) || 0;
+          const fixedSys = (y > 0 && y < 1966) ? 'PreDecimal' : cur.system;
+          const needsImgSync = (!cur.image || cur.image.startsWith('data:image/svg+xml')) && !catEntry.image.startsWith('data:image/svg+xml');
+          if (fixedSys !== cur.system || needsImgSync) {
+            toPut.push({
+              ...cur,
+              system: fixedSys,
+              image: needsImgSync ? catEntry.image : cur.image,
+              fallbackImage: catEntry.fallbackImage
+            });
+          }
+        }
+      }
+      if (toPut.length) await db.auChecklist.bulkPut(toPut);
+    }
+    return await db.auChecklist.toArray();
+  }
+  return typeof AU_CATALOG !== 'undefined' ? AU_CATALOG : [];
+}
+  const makeDenomCoinImg = (denom, cls) => {
+    const meta = (AU_DENOMINATIONS[APP_STATE.auSystem] && AU_DENOMINATIONS[APP_STATE.auSystem].find((m) => m.id === denom)) || { color: '#cbd5e1', ring: '#94a3b8' };
+    const fallback = buildCoinSvg({ denom, label: '', sub: '', color: meta.color, ring: meta.ring });
+    const stdPath = typeof getStandardCoinAssetPath === 'function' ? getStandardCoinAssetPath(denom, 1980) : '';
+    const img = el('img', { src: stdPath || fallback, className: cls });
+    if (stdPath) img.onerror = () => { img.src = fallback; };
+    return img;
+  };
 
+  const groups = [];
+  if (APP_STATE.auGroupMode === 'denomination') {
+    for (const d of denomOrder) {
+      const groupItems = entries.filter((e) => e.denomination === d);
+      if (!groupItems.length) continue;
+      const meta = (AU_DENOMINATIONS[APP_STATE.auSystem] && AU_DENOMINATIONS[APP_STATE.auSystem].find((m) => m.id === d)) || { name: d };
+      const allForDenom = allCatalog.filter((e) => e.system === APP_STATE.auSystem && e.denomination === d);
+      const ownedCount = allForDenom.filter((e) => (ownedByKey[e.key] && ownedByKey[e.key].length) > 0).length;
+      groups.push({ headerTitle: meta.name, headerSub: ownedCount + ' / ' + allForDenom.length + ' Owned (' + Math.round((ownedCount / Math.max(1, allForDenom.length)) * 100) + '%)', headerDenom: d, items: sortEntries(groupItems) });
+    }
+  } else {
+    const years = [...new Set(entries.map((e) => e.year))].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
+    for (const y of years) {
+      const groupItems = entries.filter((e) => e.year === y);
+      const ownedCount = groupItems.filter((e) => (ownedByKey[e.key] && ownedByKey[e.key].length) > 0).length;
+      groups.push({ headerTitle: y + ' ' + (APP_STATE.auSystem === 'PreDecimal' ? 'Pre-Decimal' : 'Decimal'), headerSub: ownedCount + ' / ' + groupItems.length + ' Owned', headerDenom: '', items: sortEntries(groupItems) });
+    }
+  }
+
+  let draftAuSearch = APP_STATE.auSearch;
+  const runAuSearch = () => { APP_STATE.auSearch = draftAuSearch; renderApp(); };
+
+  const selectorItems = APP_STATE.auGroupMode === 'denomination'
+    ? denomOrder.map((d) => {
+        const isSel = APP_STATE.auSelectedDenoms.includes(d);
+        return el('button', {
+          className: 'shrink-0 flex flex-col items-center gap-1 px-2 py-1.5 rounded-xl border transition ' + (isSel ? 'bg-slate-900 text-white border-slate-900 shadow-xs' : 'bg-white text-slate-700 border-slate-200'),
+          onclick: () => {
+            const idx = APP_STATE.auSelectedDenoms.indexOf(d);
+            if (idx >= 0) APP_STATE.auSelectedDenoms.splice(idx, 1); else APP_STATE.auSelectedDenoms.push(d);
+            renderApp();
+          }
+        }, [
+          makeDenomCoinImg(d, 'w-8 h-8 rounded-full coin-circle object-cover'),
+          el('span', { className: 'text-[10px] font-bold whitespace-nowrap', text: d })
+        ]);
+      })
+    : allYearsForSystem.map((yr) => {
+        const isSel = APP_STATE.auSelectedYears.includes(yr);
+        return el('button', {
+          className: 'shrink-0 px-3 py-1.5 rounded-xl border text-xs font-bold transition ' + (isSel ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'),
+          text: yr,
+          onclick: () => {
+            const idx = APP_STATE.auSelectedYears.indexOf(yr);
+            if (idx >= 0) APP_STATE.auSelectedYears.splice(idx, 1); else APP_STATE.auSelectedYears.push(yr);
+            renderApp();
+          }
+        });
+      });
+
+  const buildChecklistRowNode = (entry) => {
+    const stock = ownedByKey[entry.key] || [];
+    const isOwned = stock.length > 0;
+    const isSpecial = entry.isDistinctDesign || entry.entryType !== 'standard';
+    const cost = entry.priceAud || entry.defaultPriceAud || 2;
+    const imgEl = (src, cls) => {
+      const node = el('img', { src, className: cls });
+      if (entry.fallbackImage) node.onerror = () => { node.src = entry.fallbackImage; };
+      return node;
+    };
+
+    if (isOwned) {
+      const best = stock[0];
+      return el('div', { className: 'bg-white rounded-2xl border border-emerald-200/80 p-2.5 flex items-center gap-3 shadow-xs active:bg-slate-50 cursor-pointer', onclick: () => pushView({ screen: 'auStock', key: entry.key }) }, [
+        el('div', { className: 'w-12 h-12 shrink-0 coin-well rounded-full overflow-hidden border border-slate-600' }, [imgEl(resolveListThumbnail(best) || entry.image, 'w-full h-full coin-circle')]),
+        el('div', { className: 'min-w-0 flex-1' }, [
+          el('div', { className: 'flex items-center gap-1.5' }, [el('span', { className: 'w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] flex items-center justify-center shrink-0', text: '✓' }), el('span', { className: 'font-bold text-xs text-slate-900 truncate', text: entry.label })]),
+          el('div', { className: 'text-[11px] text-slate-600 mt-1 flex items-center gap-1.5 flex-wrap' }, ['Stock: ', el('b', { text: String(stock.length) }), ' • Best: ', el('span', { className: 'font-bold px-1.5 py-0.5 rounded border text-[10px] ' + getGradeBadgeClass(best.grade), text: best.grade })])
+        ]),
+        el('div', { className: 'text-right shrink-0' }, [el('div', { className: 'font-extrabold text-xs text-slate-900', text: formatMoney(best.valueAud) }), el('div', { className: 'text-[10px] text-blue-600 font-semibold', text: 'Stock ›' })])
+      ]);
+    }
+
+    const badgeNode = entry.entryType === 'error'
+      ? el('span', { className: 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200', text: 'Error' })
+      : entry.entryType === 'commemorative'
+      ? el('span', { className: 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200', text: 'Commemorative' })
+      : entry.mintmark && entry.mintmark !== 'None'
+      ? el('span', { className: 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200', text: 'MM: ' + entry.mintmark })
+      : el('span', { className: 'text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500', text: 'Needed' });
+
+    return el('div', { className: 'bg-white rounded-2xl border border-slate-200/90 p-2.5 flex items-center gap-3 shadow-xs active:bg-slate-50 cursor-pointer', onclick: () => pushView({ screen: 'auNeeded', key: entry.key }) }, [
+      el('div', { className: 'w-12 h-12 shrink-0 ' + (isSpecial ? 'coin-well border border-slate-600' : 'bg-slate-100 border border-slate-200') + ' rounded-full overflow-hidden flex items-center justify-center' }, [
+        imgEl(entry.image, 'w-full h-full coin-circle')
+      ]),
+      el('div', { className: 'min-w-0 flex-1' }, [
+        el('div', { className: 'font-bold text-xs text-slate-900 truncate', text: entry.label }),
+        el('div', { className: 'text-[11px] text-slate-500 mt-0.5' }, [entry.denomination + ' • Date: ', el('b', { text: String(entry.year) })]),
+        el('div', { className: 'mt-1' }, [badgeNode])
+      ]),
+      el('div', { className: 'text-right shrink-0 flex items-center gap-1' }, [
+        el('div', {}, [el('div', { className: 'font-extrabold text-xs text-slate-900', text: formatMoney(cost) }), el('div', { className: 'text-[9px] text-slate-400', text: 'Est. Cost' })]),
+        el('span', { className: 'text-slate-400 text-xs', text: '›' })
+      ])
+    ]);
+  };
