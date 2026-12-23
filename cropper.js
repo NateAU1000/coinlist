@@ -1,4 +1,4 @@
-// cropper.js — iPhone 16e Content-Aware Resolution, Auto/Manual Crop, Fine Rotation & Photo Inspector
+// cropper.js — iPhone 16e Content-Aware Resolution, Auto/Manual Crop & Photo Inspector (Part 1 of 3)
 
 function computeTargetDimensions(w, h, resolutionTier = 'coin') {
   if (resolutionTier === 'packaging') {
@@ -129,6 +129,9 @@ function detectSubjectBounds(img, shape) {
     return { x: x, y: y, w: Math.min(img.width - x, bw + padX * 2), h: Math.min(img.height - y, bh + padY * 2) };
   }
 }
+// ============================================================================
+// cropper.js — Part 2 of 3: Auto-Crop & Interactive Cropper Modal UI
+// ============================================================================
 
 function autoCropDataUrl(dataUrl, shape = 'coin', resolutionTier = 'coin') {
   return new Promise((resolve) => {
@@ -250,212 +253,244 @@ function openInteractiveCropper(dataUrl, initialMode = 'coin', resolutionTier = 
             onclick: () => {
               rotation = ((rotation + 90 + 180) % 360) - 180;
               rotSlider.value = String(rotation);
-rotVal.textContent = rotation + '°';
-draw();
+              rotVal.textContent = rotation + '°';
+              draw();
+            }
+          })
+        ])
+      ]);
+
+      modal.replaceChildren(topBar, stage, bottomControls);
+// ============================================================================
+// cropper.js — Part 3A: Canvas Drawing, Drag/Slider Events & Crop Save
+// ============================================================================
+
+      const ctx = canvas.getContext('2d');
+
+      const syncSliders = () => {
+        if (mode === 'coin') {
+          const maxR = Math.min(img.width, img.height) * 0.5;
+          scaleSlider.value = String(Math.round((bounds.r / maxR) * 100));
+        } else {
+          scaleSlider.value = String(Math.round((bounds.w / img.width) * 100));
+          heightSlider.value = String(Math.round((bounds.h / img.height) * 100));
+        }
+      };
+      syncSliders();
+
+      const draw = () => {
+        const rect = stage.getBoundingClientRect();
+        const ratio = Math.min((rect.width - 16) / img.width, (rect.height - 16) / img.height);
+        canvas.width = Math.round(img.width * ratio);
+        canvas.height = Math.round(img.height * ratio);
+
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.save();
+        ctx.translate(canvas.width / 2, canvas.height / 2);
+        ctx.rotate((rotation * Math.PI) / 180);
+        ctx.drawImage(img, -canvas.width / 2, -canvas.height / 2, canvas.width, canvas.height);
+        ctx.restore();
+
+        ctx.save();
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.globalCompositeOperation = 'destination-out';
+        ctx.beginPath();
+        if (mode === 'coin') {
+          ctx.arc(bounds.cx * ratio, bounds.cy * ratio, bounds.r * ratio, 0, Math.PI * 2);
+        } else {
+          ctx.rect(bounds.x * ratio, bounds.y * ratio, bounds.w * ratio, bounds.h * ratio);
+        }
+        ctx.fill();
+        ctx.restore();
+
+        ctx.strokeStyle = '#FBBF24';
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        if (mode === 'coin') {
+          ctx.arc(bounds.cx * ratio, bounds.cy * ratio, bounds.r * ratio, 0, Math.PI * 2);
+        } else {
+          ctx.rect(bounds.x * ratio, bounds.y * ratio, bounds.w * ratio, bounds.h * ratio);
+        }
+        ctx.stroke();
+      };
+
+      setTimeout(draw, 30);
+
+      let dragging = false;
+      let lastX = 0;
+      let lastY = 0;
+      canvas.addEventListener('pointerdown', (e) => {
+        dragging = true;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (!dragging) return;
+        const ratio = canvas.width / img.width;
+        const dx = (e.clientX - lastX) / ratio;
+        const dy = (e.clientY - lastY) / ratio;
+        lastX = e.clientX;
+        lastY = e.clientY;
+        if (mode === 'coin') {
+          bounds.cx = Math.min(Math.max(bounds.cx + dx, bounds.r), img.width - bounds.r);
+          bounds.cy = Math.min(Math.max(bounds.cy + dy, bounds.r), img.height - bounds.r);
+        } else {
+          bounds.x = Math.min(Math.max(bounds.x + dx, 0), img.width - bounds.w);
+          bounds.y = Math.min(Math.max(bounds.y + dy, 0), img.height - bounds.h);
+        }
+        draw();
+      });
+      window.addEventListener('pointerup', () => {
+        dragging = false;
+      });
+
+      scaleSlider.oninput = () => {
+        const pct = Number(scaleSlider.value) / 100;
+        if (mode === 'coin') {
+          bounds.r = Math.min(img.width, img.height) * 0.5 * pct;
+          bounds.cx = Math.min(Math.max(bounds.cx, bounds.r), img.width - bounds.r);
+          bounds.cy = Math.min(Math.max(bounds.cy, bounds.r), img.height - bounds.r);
+        } else {
+          const cx = bounds.x + bounds.w / 2;
+          bounds.w = img.width * pct;
+          bounds.x = Math.min(Math.max(cx - bounds.w / 2, 0), img.width - bounds.w);
+        }
+        draw();
+      };
+
+// ============================================================================
+// cropper.js — Final Part 3B: Height/Rotation Sliders, Crop Save & Photo Inspector
+// ============================================================================
+
+      heightSlider.oninput = () => {
+        if (mode !== 'rect') return;
+        const pct = Number(heightSlider.value) / 100;
+        const cy = bounds.y + bounds.h / 2;
+        bounds.h = img.height * pct;
+        bounds.y = Math.min(Math.max(cy - bounds.h / 2, 0), img.height - bounds.h);
+        draw();
+      };
+
+      rotSlider.oninput = () => {
+        rotation = Number(rotSlider.value);
+        rotVal.textContent = rotation + '°';
+        draw();
+      };
+
+      modeCoinBtn.onclick = () => {
+        mode = 'coin';
+        bounds = detectSubjectBounds(img, 'coin');
+        modeCoinBtn.className = 'px-3 py-1 rounded-md font-semibold bg-amber-400 text-slate-950';
+        modeRectBtn.className = 'px-3 py-1 rounded-md font-semibold text-slate-300';
+        rectHeightRow.classList.add('hidden');
+        rectHeightRow.classList.remove('flex');
+        syncSliders();
+        draw();
+      };
+
+      modeRectBtn.onclick = () => {
+        mode = 'rect';
+        bounds = detectSubjectBounds(img, 'rect');
+        modeRectBtn.className = 'px-3 py-1 rounded-md font-semibold bg-amber-400 text-slate-950';
+        modeCoinBtn.className = 'px-3 py-1 rounded-md font-semibold text-slate-300';
+        rectHeightRow.classList.remove('hidden');
+        rectHeightRow.classList.add('flex');
+        syncSliders();
+        draw();
+      };
+
+      document.getElementById('crop-save-btn').onclick = () => {
+        const rotCanvas = document.createElement('canvas');
+        rotCanvas.width = img.width;
+        rotCanvas.height = img.height;
+        const rctx = rotCanvas.getContext('2d');
+        rctx.translate(img.width / 2, img.height / 2);
+        rctx.rotate((rotation * Math.PI) / 180);
+        rctx.drawImage(img, -img.width / 2, -img.height / 2);
+
+        const out = document.createElement('canvas');
+        if (mode === 'coin') {
+          const dim = computeTargetDimensions(bounds.r * 2, bounds.r * 2, 'coin');
+          out.width = dim.width;
+          out.height = dim.width;
+          const octx = out.getContext('2d');
+          octx.fillStyle = '#2C313A';
+          octx.fillRect(0, 0, out.width, out.height);
+          octx.beginPath();
+          octx.arc(out.width / 2, out.height / 2, out.width / 2, 0, Math.PI * 2);
+          octx.clip();
+          octx.drawImage(rotCanvas, bounds.cx - bounds.r, bounds.cy - bounds.r, bounds.r * 2, bounds.r * 2, 0, 0, out.width, out.height);
+        } else {
+          const tier = resolutionTier === 'coin' ? 'banknote_or_set' : resolutionTier;
+          const dim = computeTargetDimensions(bounds.w, bounds.h, tier);
+          out.width = dim.width;
+          out.height = dim.height;
+          const octx = out.getContext('2d');
+          octx.drawImage(rotCanvas, bounds.x, bounds.y, bounds.w, bounds.h, 0, 0, out.width, out.height);
+        }
+
+        const finalJpeg = out.toDataURL('image/jpeg', 0.9);
+        closeCropper(finalJpeg);
+      };
+    };
+    img.src = dataUrl;
+  });
 }
-})
-])
-]);
-modal.replaceChildren(topBar, stage, bottomControls);
-const ctx = canvas.getContext('2d');
-const syncSliders = () => {
-if (mode === 'coin') {
-const maxR = Math.min(img.width, img.height) * 0.5;
-scaleSlider.value = String(Math.round((bounds.r / maxR) * 100));
-} else {
-scaleSlider.value = String(Math.round((bounds.w / img.width) * 100));
-heightSlider.value = String(Math.round((bounds.h / img.height) * 100));
-}
-};
-syncSliders();
-const draw = () => {
-const rect = stage.getBoundingClientRect();
-const ratio = Math.min((rect.width - 16) / img.width, (rect.height - 16) / img.height);
-canvas.width = Math.round(img.width * ratio);
-canvas.height = Math.round(img.height * ratio);
-ctx.clearRect(0, 0, canvas.width, canvas.height);
-ctx.save();
-ctx.translate(canvas.width / 2, canvas.height / 2);
-ctx.rotate((rotation * Math.PI) / 180);
-ctx.drawImage(img, -canvas.width / 2, -canvas.height / 2, canvas.width, canvas.height);
-ctx.restore();
-ctx.save();
-ctx.fillStyle = 'rgba(0, 0, 0, 0.62)';
-ctx.fillRect(0, 0, canvas.width, canvas.height);
-ctx.globalCompositeOperation = 'destination-out';
-ctx.beginPath();
-if (mode === 'coin') {
-ctx.arc(bounds.cx * ratio, bounds.cy * ratio, bounds.r * ratio, 0, Math.PI * 2);
-} else {
-ctx.rect(bounds.x * ratio, bounds.y * ratio, bounds.w * ratio, bounds.h * ratio);
-}
-ctx.fill();
-ctx.restore();
-ctx.strokeStyle = '#FBBF24';
-ctx.lineWidth = 2.5;
-ctx.beginPath();
-if (mode === 'coin') {
-ctx.arc(bounds.cx * ratio, bounds.cy * ratio, bounds.r * ratio, 0, Math.PI * 2);
-} else {
-ctx.rect(bounds.x * ratio, bounds.y * ratio, bounds.w * ratio, bounds.h * ratio);
-}
-ctx.stroke();
-};
-setTimeout(draw, 30);
-let dragging = false;
-let lastX = 0;
-let lastY = 0;
-canvas.addEventListener('pointerdown', (e) => {
-dragging = true;
-lastX = e.clientX;
-lastY = e.clientY;
-});
-window.addEventListener('pointermove', (e) => {
-if (!dragging) return;
-const ratio = canvas.width / img.width;
-const dx = (e.clientX - lastX) / ratio;
-const dy = (e.clientY - lastY) / ratio;
-lastX = e.clientX;
-lastY = e.clientY;
-if (mode === 'coin') {
-bounds.cx = Math.min(Math.max(bounds.cx + dx, bounds.r), img.width - bounds.r);
-bounds.cy = Math.min(Math.max(bounds.cy + dy, bounds.r), img.height - bounds.r);
-} else {
-bounds.x = Math.min(Math.max(bounds.x + dx, 0), img.width - bounds.w);
-bounds.y = Math.min(Math.max(bounds.y + dy, 0), img.height - bounds.h);
-}
-draw();
-});
-window.addEventListener('pointerup', () => {
-dragging = false;
-});
-scaleSlider.oninput = () => {
-const pct = Number(scaleSlider.value) / 100;
-if (mode === 'coin') {
-bounds.r = Math.min(img.width, img.height) * 0.5 * pct;
-bounds.cx = Math.min(Math.max(bounds.cx, bounds.r), img.width - bounds.r);
-bounds.cy = Math.min(Math.max(bounds.cy, bounds.r), img.height - bounds.r);
-} else {
-const cx = bounds.x + bounds.w / 2;
-bounds.w = img.width * pct;
-bounds.x = Math.min(Math.max(cx - bounds.w / 2, 0), img.width - bounds.w);
-}
-draw();
-};
-heightSlider.oninput = () => {
-if (mode !== 'rect') return;
-const pct = Number(heightSlider.value) / 100;
-const cy = bounds.y + bounds.h / 2;
-bounds.h = img.height * pct;
-bounds.y = Math.min(Math.max(cy - bounds.h / 2, 0), img.height - bounds.h);
-draw();
-};
-rotSlider.oninput = () => {
-rotation = Number(rotSlider.value);
-rotVal.textContent = rotation + '°';
-draw();
-};
-modeCoinBtn.onclick = () => {
-mode = 'coin';
-bounds = detectSubjectBounds(img, 'coin');
-modeCoinBtn.className = 'px-3 py-1 rounded-md font-semibold bg-amber-400 text-slate-950';
-modeRectBtn.className = 'px-3 py-1 rounded-md font-semibold text-slate-300';
-rectHeightRow.classList.add('hidden');
-rectHeightRow.classList.remove('flex');
-syncSliders();
-draw();
-};
-modeRectBtn.onclick = () => {
-mode = 'rect';
-bounds = detectSubjectBounds(img, 'rect');
-modeRectBtn.className = 'px-3 py-1 rounded-md font-semibold bg-amber-400 text-slate-950';
-modeCoinBtn.className = 'px-3 py-1 rounded-md font-semibold text-slate-300';
-rectHeightRow.classList.remove('hidden');
-rectHeightRow.classList.add('flex');
-syncSliders();
-draw();
-};
-document.getElementById('crop-save-btn').onclick = () => {
-const rotCanvas = document.createElement('canvas');
-rotCanvas.width = img.width;
-rotCanvas.height = img.height;
-const rctx = rotCanvas.getContext('2d');
-rctx.translate(img.width / 2, img.height / 2);
-rctx.rotate((rotation * Math.PI) / 180);
-rctx.drawImage(img, -img.width / 2, -img.height / 2);
-const out = document.createElement('canvas');
-if (mode === 'coin') {
-const dim = computeTargetDimensions(bounds.r * 2, bounds.r * 2, 'coin');
-out.width = dim.width;
-out.height = dim.width;
-const octx = out.getContext('2d');
-octx.fillStyle = '#2C313A';
-octx.fillRect(0, 0, out.width, out.height);
-octx.beginPath();
-octx.arc(out.width / 2, out.height / 2, out.width / 2, 0, Math.PI * 2);
-octx.clip();
-octx.drawImage(rotCanvas, bounds.cx - bounds.r, bounds.cy - bounds.r, bounds.r * 2, bounds.r * 2, 0, 0, out.width, out.height);
-} else {
-const tier = resolutionTier === 'coin' ? 'banknote_or_set' : resolutionTier;
-const dim = computeTargetDimensions(bounds.w, bounds.h, tier);
-out.width = dim.width;
-out.height = dim.height;
-const octx = out.getContext('2d');
-octx.drawImage(rotCanvas, bounds.x, bounds.y, bounds.w, bounds.h, 0, 0, out.width, out.height);
-}
-const finalJpeg = out.toDataURL('image/jpeg', 0.9);
-closeCropper(finalJpeg);
-};
-};
-img.src = dataUrl;
-});
-}
+
 function openPhotoInspector(imageSrc, caption = '') {
-if (!imageSrc) return;
-const modal = document.getElementById('lightbox-modal');
-modal.classList.remove('hidden');
-const topBar = el('div', {
-className: 'flex items-center justify-between px-4 py-3 bg-slate-900/90 text-white border-b border-slate-800',
-style: 'padding-top: calc(env(safe-area-inset-top) + 8px);'
-}, [
-el('span', { className: 'text-xs font-medium text-slate-300 truncate max-w-[220px]', text: caption || 'Photo Inspector' }),
-el('div', { className: 'flex items-center gap-2' }, [
-el('button', { id: 'lb-zoom-toggle', className: 'text-xs bg-slate-800 border border-slate-600 px-2.5 py-1 rounded-lg text-amber-300 font-semibold', text: '1.0x → 2.0x' }),
-el('button', { id: 'lb-close', className: 'text-sm font-bold text-white bg-slate-800 px-3 py-1 rounded-lg', text: 'Done' })
-])
-]);
-const imgEl = el('img', {
-id: 'lb-img',
-src: imageSrc,
-style: 'width: 100vw; max-width: none; transition: width 0.15s ease;',
-className: 'select-none'
-});
-const scrollArea = el('div', {
-id: 'lb-scroll',
-className: 'flex-1 overflow-auto flex items-center justify-center bg-[#2C313A] touch-pan-x touch-pan-y'
-}, [imgEl]);
-const slider = el('input', { id: 'lb-slider', type: 'range', min: '100', max: '200', value: '100', className: 'flex-1 accent-amber-400' });
-const pctLabel = el('span', { id: 'lb-pct', className: 'text-xs font-mono text-amber-300 w-10 text-right', text: '1.0x' });
-const bottomBar = el('div', {
-className: 'bg-slate-900/90 border-t border-slate-800 px-4 py-3 flex items-center gap-3 text-white',
-style: 'padding-bottom: calc(env(safe-area-inset-bottom) + 10px);'
-}, [
-el('span', { className: 'text-xs text-slate-400', text: 'Zoom' }),
-slider,
-pctLabel
-]);
-modal.replaceChildren(topBar, scrollArea, bottomBar);
-const setZoom = (pct) => {
-const clamped = Math.min(200, Math.max(100, pct));
-slider.value = String(clamped);
-imgEl.style.width = clamped + 'vw';
-pctLabel.textContent = (clamped / 100).toFixed(1) + 'x';
-};
-slider.oninput = () => setZoom(Number(slider.value));
-document.getElementById('lb-zoom-toggle').onclick = () => setZoom(Number(slider.value) < 150 ? 200 : 100);
-imgEl.ondblclick = () => setZoom(Number(slider.value) < 150 ? 200 : 100);
-document.getElementById('lb-close').onclick = () => {
-modal.classList.add('hidden');
-modal.replaceChildren();
-};
+  if (!imageSrc) return;
+  const modal = document.getElementById('lightbox-modal');
+  modal.classList.remove('hidden');
+
+  const topBar = el('div', {
+    className: 'flex items-center justify-between px-4 py-3 bg-slate-900/90 text-white border-b border-slate-800',
+    style: 'padding-top: calc(env(safe-area-inset-top) + 8px);'
+  }, [
+    el('span', { className: 'text-xs font-medium text-slate-300 truncate max-w-[220px]', text: caption || 'Photo Inspector' }),
+    el('div', { className: 'flex items-center gap-2' }, [
+      el('button', { id: 'lb-zoom-toggle', className: 'text-xs bg-slate-800 border border-slate-600 px-2.5 py-1 rounded-lg text-amber-300 font-semibold', text: '1.0x → 2.0x' }),
+      el('button', { id: 'lb-close', className: 'text-sm font-bold text-white bg-slate-800 px-3 py-1 rounded-lg', text: 'Done' })
+    ])
+  ]);
+
+  const imgEl = el('img', {
+    id: 'lb-img', src: imageSrc,
+    style: 'width: 100vw; max-width: none; transition: width 0.15s ease;',
+    className: 'select-none'
+  });
+
+  const scrollArea = el('div', {
+    id: 'lb-scroll',
+    className: 'flex-1 overflow-auto flex items-center justify-center bg-[#2C313A] touch-pan-x touch-pan-y'
+  }, [imgEl]);
+
+  const slider = el('input', { id: 'lb-slider', type: 'range', min: '100', max: '200', value: '100', className: 'flex-1 accent-amber-400' });
+  const pctLabel = el('span', { id: 'lb-pct', className: 'text-xs font-mono text-amber-300 w-10 text-right', text: '1.0x' });
+
+  const bottomBar = el('div', {
+    className: 'bg-slate-900/90 border-t border-slate-800 px-4 py-3 flex items-center gap-3 text-white',
+    style: 'padding-bottom: calc(env(safe-area-inset-bottom) + 10px);'
+  }, [
+    el('span', { className: 'text-xs text-slate-400', text: 'Zoom' }),
+    slider,
+    pctLabel
+  ]);
+
+  modal.replaceChildren(topBar, scrollArea, bottomBar);
+
+  const setZoom = (pct) => {
+    const clamped = Math.min(200, Math.max(100, pct));
+    slider.value = String(clamped);
+    imgEl.style.width = clamped + 'vw';
+    pctLabel.textContent = (clamped / 100).toFixed(1) + 'x';
+  };
+
+  slider.oninput = () => setZoom(Number(slider.value));
+  document.getElementById('lb-zoom-toggle').onclick = () => setZoom(Number(slider.value) < 150 ? 200 : 100);
+  imgEl.ondblclick = () => setZoom(Number(slider.value) < 150 ? 200 : 100);
+  document.getElementById('lb-close').onclick = () => {
+    modal.classList.add('hidden');
+    modal.replaceChildren();
+  };
 }
