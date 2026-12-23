@@ -1,6 +1,4 @@
-```javascript
-// app.js — CoinList Phase 1 (iPhone 16e 390x844 Optimized, Pure DOM Builder — Zero HTML Tags)
-// PART 1 OF 3: DOM Helper, Global State, Camera Studio & AI Scan Handlers
+// app.js — CoinList Phase 1 (Part 1 of 4: DOM Helper, State, Camera & AI Scan)
 
 function el(tag, attrs = {}, children = []) {
   const node = document.createElement(tag);
@@ -279,15 +277,16 @@ async function handleCapturedRawImage(rawDataUrl) {
 
 function getSelectedSlotImage() {
   if (APP_STATE.activeSlot === 'front') return APP_STATE.currentCapture.front;
-if (APP_STATE.activeSlot === 'back') return APP_STATE.currentCapture.back;
-if (APP_STATE.activeSlot.startsWith('extra_')) {
-const idx = Number(APP_STATE.activeSlot.split('_')[1]);
-return APP_STATE.currentCapture.extras[idx] || '';
+  if (APP_STATE.activeSlot === 'back') return APP_STATE.currentCapture.back;
+  if (APP_STATE.activeSlot.startsWith('extra_')) {
+    const idx = Number(APP_STATE.activeSlot.split('_')[1]);
+    return APP_STATE.currentCapture.extras[idx] || '';
+  }
+  return '';
 }
-return '';
-}
+
 async function editActiveSlotCrop() {
-const img = getSelectedSlotImage();
+  const img = getSelectedSlotImage();
 if (!img) return showToast('Capture or import a photo into this slot first.');
 const shape = APP_STATE.subjectType === 'coin' ? 'coin' : 'rect';
 const tier = APP_STATE.subjectType === 'coin' ? 'coin' : 'banknote_or_set';
@@ -373,182 +372,196 @@ backImage: rotatedBack,
 extraImages: processedExtras
 };
 }
+// ============================================================================
+// PART 2 OF 4: Add / Scan View & Scan Action Handlers
+// ============================================================================
+
 function renderAddScanView() {
-const mode = APP_STATE.scanMode;
-const isCoin = APP_STATE.subjectType === 'coin';
-const isNoodling = mode === 'noodling';
-const modeBar = el('div', { className: 'grid grid-cols-4 bg-white p-1 rounded-xl border border-slate-200 shadow-sm' },
-[
-{ id: 'single', label: 'Single' },
-{ id: 'batch', label: 'Batch' },
-{ id: 'noodling', label: 'Noodling' },
-{ id: 'research', label: 'Research' }
-].map((m) =>
-el('button', {
-className: 'py-1.5 rounded-lg text-xs font-semibold transition ' + (mode === m.id ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600'),
-text: m.label,
-onclick: () => {
-APP_STATE.scanMode = m.id;
-APP_STATE.noodleResult = null;
-APP_STATE.researchResult = null;
-renderApp();
-}
-})
-)
-);
-const root = el('div', { className: 'space-y-3 pb-4' }, [modeBar]);
-if (isNoodling) {
-const denoms = ['5c', '10c', '20c', '50c', '$1', '$2'];
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200/90 p-2.5 shadow-sm flex items-center gap-2 overflow-x-auto no-scrollbar' }, [
-el('span', { className: 'text-[11px] font-semibold text-slate-600 shrink-0', text: 'Denomination:' }),
-...denoms.map((d) =>
-el('button', {
-className: 'px-3 py-1 rounded-full text-xs font-bold border shrink-0 transition ' + (APP_STATE.noodleDenom === d ? 'bg-slate-900 text-amber-300 border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'),
-text: d,
-onclick: () => {
-APP_STATE.noodleDenom = d;
-APP_STATE.noodleResult = null;
-renderApp();
-}
-})
-)
-])
-);
-}
-// Camera Viewfinder Card
-const focusRing = el('div', { id: 'focus-ring', className: 'hidden absolute w-11 h-11 rounded-full border-2 border-amber-400 pointer-events-none' });
-const guideBox = isCoin || isNoodling
-? el('div', { className: 'w-56 h-56 rounded-full border-2 border-amber-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] flex items-center justify-center' }, [
-el('span', { className: 'text-white/40 text-lg font-light', text: '+' })
-])
-: el('div', { className: 'w-[84%] h-[62%] rounded-xl border-2 border-amber-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] flex items-center justify-center' }, [
-el('span', { className: 'text-white/40 text-lg font-light', text: '+' })
-]);
-const zoomCtrl = el('div', {
-className: 'flex items-center gap-1 bg-black/55 backdrop-blur-sm rounded-full px-2 py-1 border border-white/15 text-white text-xs',
-onclick: (e) => e.stopPropagation()
-}, [
-el('button', { className: 'px-1 font-bold', text: '−', onclick: () => adjustCameraZoom(-0.5) }),
-el('span', { id: 'zoom-badge', className: 'font-mono text-[11px] px-1', text: APP_STATE.zoomLevel.toFixed(1) + 'x' }),
-el('button', { className: 'px-1 font-bold', text: '+', onclick: () => adjustCameraZoom(0.5) })
-]);
-const centerPill = !isNoodling
-? el('div', {
-className: 'flex bg-black/60 backdrop-blur-sm rounded-full p-0.5 border border-white/15 text-[11px]',
-onclick: (e) => e.stopPropagation()
-}, [
-el('button', {
-className: 'px-2.5 py-0.5 rounded-full font-semibold ' + (isCoin ? 'bg-amber-400 text-slate-950' : 'text-white'),
-text: '⭕ Coin',
-onclick: () => { APP_STATE.subjectType = 'coin'; renderApp(); }
-}),
-el('button', {
-className: 'px-2.5 py-0.5 rounded-full font-semibold ' + (!isCoin ? 'bg-amber-400 text-slate-950' : 'text-white'),
-text: '▭ Note/Set',
-onclick: () => { APP_STATE.subjectType = 'rect'; renderApp(); }
-})
-])
-: el('span', { className: 'text-[11px] font-semibold bg-black/60 text-amber-300 px-2.5 py-1 rounded-full', text: 'Noodling ' + APP_STATE.noodleDenom });
-const torchBtn = el('button', {
-id: 'torch-btn',
-className: APP_STATE.torchOn ? 'px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-400 text-slate-950' : 'px-2.5 py-1 rounded-full text-xs font-semibold bg-black/55 text-white border border-white/20',
-text: APP_STATE.torchOn ? '🔦 Torch: On' : '🔦 Torch',
-onclick: (e) => { e.stopPropagation(); toggleCameraTorch(); }
-});
-const viewfinder = el('div', {
-className: 'relative rounded-2xl overflow-hidden coin-well border border-slate-700 shadow-md aspect-square max-h-[330px] mx-auto w-full',
-onclick: (e) => {
-const rect = e.currentTarget.getBoundingClientRect();
-focusRing.style.left = (e.clientX - rect.left - 22) + 'px';
-focusRing.style.top = (e.clientY - rect.top - 22) + 'px';
-focusRing.classList.remove('hidden');
-clearTimeout(window._focusTimer);
-window._focusTimer = setTimeout(() => focusRing.classList.add('hidden'), 900);
-}
-}, [
-el('video', { id: 'live-video', playsInline: true, muted: true, className: 'w-full h-full object-cover' }),
-focusRing,
-el('div', { className: 'absolute inset-0 pointer-events-none flex items-center justify-center' }, [guideBox]),
-el('div', { className: 'absolute top-3 inset-x-3 flex items-center justify-between' }, [zoomCtrl, centerPill, torchBtn]),
-el('div', { className: 'absolute bottom-2.5 inset-x-0 text-center pointer-events-none' }, [
-el('span', { className: 'text-[11px] text-white/80 bg-black/45 px-2.5 py-0.5 rounded-full', text: 'Tap to focus • Align inside frame' })
-])
-]);
-root.appendChild(viewfinder);
-// Scrollable Obverse / Reverse / Extra 1..10 Slot Strip
-if (!isNoodling) {
-const slots = [
-{ id: 'front', label: 'Obverse', img: APP_STATE.currentCapture.front },
-{ id: 'back', label: 'Reverse', img: APP_STATE.currentCapture.back }
-];
-for (let i = 0; i < 10; i++) {
-slots.push({ id: 'extra_' + i, label: 'Extra ' + (i + 1), img: APP_STATE.currentCapture.extras[i] || '' });
-}
-const slotStrip = el('div', { className: 'flex gap-2 overflow-x-auto no-scrollbar pb-0.5' },
-slots.map((s) => {
-const active = APP_STATE.activeSlot === s.id;
-const well = el('div', {
-className: 'w-11 h-11 mx-auto coin-well ' + (isCoin ? 'rounded-full' : 'rounded-lg') + ' flex items-center justify-center overflow-hidden border border-slate-600'
-}, [
-s.img
-? el('img', { src: s.img, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-cover') })
-: el('span', { className: 'text-slate-400 text-sm', text: s.id.startsWith('extra') ? '+' : '○' })
-]);
-return el('button', {
-className: 'shrink-0 w-[68px] p-1.5 rounded-xl border text-center transition ' + (active ? 'bg-amber-50/70 border-amber-400 ring-1 ring-amber-400' : 'bg-white border-slate-200'),
-onclick: () => { APP_STATE.activeSlot = s.id; renderApp(); }
-}, [
-well,
-el('div', { className: 'text-[10px] font-medium mt-1 truncate ' + (active ? 'text-slate-900 font-semibold' : 'text-slate-500'), text: s.label })
-]);
-})
-);
-const headerRight = getSelectedSlotImage()
-? el('button', { className: 'text-[11px] font-semibold text-blue-600', text: '✂️ Crop / Rotate', onclick: editActiveSlotCrop })
-: el('span', { className: 'text-[10px] text-slate-400', text: 'Single-side OK' });
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200/90 p-2.5 shadow-sm' }, [
-el('div', { className: 'flex items-center justify-between mb-1.5 px-0.5' }, [
-el('span', { className: 'text-[11px] font-semibold text-slate-600', text: 'Slots (Obverse, Reverse & 10 Extras)' }),
-headerRight
-]),
-slotStrip
-])
-);
-}
-// Batch Queue Controls
-if (mode === 'batch') {
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex items-center justify-between gap-2' }, [
-el('div', {}, [
-el('div', { className: 'text-xs font-bold text-slate-900', text: 'Batch Queue: ' + APP_STATE.batchQueue.length + ' Item(s)' }),
-el('div', { className: 'text-[11px] text-slate-500', text: 'Snap coins, then tap Queue or Batch AI' })
-]),
-el('div', { className: 'flex gap-1.5' }, [
-el('button', { className: 'px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold', text: '+ Queue', onclick: addCurrentToBatchQueue }),
-el('button', { className: 'px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold', text: 'Batch AI (' + APP_STATE.batchQueue.length + ')', onclick: processBatchQueueWithAI })
-])
-])
-);
-}
-// Noodling Verdict Card (Read-Only)
-if (isNoodling && APP_STATE.noodleResult) {
-const r = APP_STATE.noodleResult;
-const bannerMap = {
-NEEDED: { bg: 'bg-emerald-600', title: 'NEEDED • Missing from AU List' },
-POTENTIAL: { bg: 'bg-amber-500', title: 'CHECK VARIANT • Possible Mintmark / Error' },
-RARE: { bg: 'bg-purple-600', title: 'RARE / HIGH VALUE • Set Aside!' },
-UPGRADE: { bg: 'bg-blue-600', title: 'UPGRADE • Higher Grade Than Stock' },
-SKIP: { bg: 'bg-slate-600', title: 'SKIP • Already Owned' }
-};
-const b = bannerMap[r.flag] || bannerMap.SKIP;
-root.appendChild(
-el('div', { className: 'bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm' }, [
-el('div', { className: b.bg + ' text-white px-3.5 py-2 text-xs font-bold tracking-wide', text: b.title }),
-el('div', { className: 'p-3.5 flex items-center justify-between gap-3' }, [
-el('div', {}, [
-el('div', { className: 'font-bold text-sm text-slate-900', text: r.year + ' ' + APP_STATE.noodleDenom + ' • ' + r.design }),
+  const mode = APP_STATE.scanMode;
+  const isCoin = APP_STATE.subjectType === 'coin';
+  const isNoodling = mode === 'noodling';
+
+  const modeBar = el('div', { className: 'grid grid-cols-4 bg-white p-1 rounded-xl border border-slate-200 shadow-sm' },
+    [
+      { id: 'single', label: 'Single' },
+      { id: 'batch', label: 'Batch' },
+      { id: 'noodling', label: 'Noodling' },
+      { id: 'research', label: 'Research' }
+    ].map((m) =>
+      el('button', {
+        className: 'py-1.5 rounded-lg text-xs font-semibold transition ' + (mode === m.id ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600'),
+        text: m.label,
+        onclick: () => {
+          APP_STATE.scanMode = m.id;
+          APP_STATE.noodleResult = null;
+          APP_STATE.researchResult = null;
+          renderApp();
+        }
+      })
+    )
+  );
+
+  const root = el('div', { className: 'space-y-3 pb-4' }, [modeBar]);
+
+  if (isNoodling) {
+    const denoms = ['5c', '10c', '20c', '50c', '$1', '$2'];
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200/90 p-2.5 shadow-sm flex items-center gap-2 overflow-x-auto no-scrollbar' }, [
+        el('span', { className: 'text-[11px] font-semibold text-slate-600 shrink-0', text: 'Denomination:' }),
+        ...denoms.map((d) =>
+          el('button', {
+            className: 'px-3 py-1 rounded-full text-xs font-bold border shrink-0 transition ' + (APP_STATE.noodleDenom === d ? 'bg-slate-900 text-amber-300 border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'),
+            text: d,
+            onclick: () => {
+              APP_STATE.noodleDenom = d;
+              APP_STATE.noodleResult = null;
+              renderApp();
+            }
+          })
+        )
+      ])
+    );
+  }
+
+  const focusRing = el('div', { id: 'focus-ring', className: 'hidden absolute w-11 h-11 rounded-full border-2 border-amber-400 pointer-events-none' });
+  const guideBox = isCoin || isNoodling
+    ? el('div', { className: 'w-56 h-56 rounded-full border-2 border-amber-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] flex items-center justify-center' }, [
+        el('span', { className: 'text-white/40 text-lg font-light', text: '+' })
+      ])
+    : el('div', { className: 'w-[84%] h-[62%] rounded-xl border-2 border-amber-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] flex items-center justify-center' }, [
+        el('span', { className: 'text-white/40 text-lg font-light', text: '+' })
+      ]);
+
+  const zoomCtrl = el('div', {
+    className: 'flex items-center gap-1 bg-black/55 backdrop-blur-sm rounded-full px-2 py-1 border border-white/15 text-white text-xs',
+    onclick: (e) => e.stopPropagation()
+  }, [
+    el('button', { className: 'px-1 font-bold', text: '−', onclick: () => adjustCameraZoom(-0.5) }),
+    el('span', { id: 'zoom-badge', className: 'font-mono text-[11px] px-1', text: APP_STATE.zoomLevel.toFixed(1) + 'x' }),
+    el('button', { className: 'px-1 font-bold', text: '+', onclick: () => adjustCameraZoom(0.5) })
+  ]);
+
+  const centerPill = !isNoodling
+    ? el('div', {
+        className: 'flex bg-black/60 backdrop-blur-sm rounded-full p-0.5 border border-white/15 text-[11px]',
+        onclick: (e) => e.stopPropagation()
+      }, [
+        el('button', {
+          className: 'px-2.5 py-0.5 rounded-full font-semibold ' + (isCoin ? 'bg-amber-400 text-slate-950' : 'text-white'),
+          text: '⭕ Coin',
+          onclick: () => { APP_STATE.subjectType = 'coin'; renderApp(); }
+        }),
+        el('button', {
+          className: 'px-2.5 py-0.5 rounded-full font-semibold ' + (!isCoin ? 'bg-amber-400 text-slate-950' : 'text-white'),
+          text: '▭ Note/Set',
+          onclick: () => { APP_STATE.subjectType = 'rect'; renderApp(); }
+        })
+      ])
+    : el('span', { className: 'text-[11px] font-semibold bg-black/60 text-amber-300 px-2.5 py-1 rounded-full', text: 'Noodling ' + APP_STATE.noodleDenom });
+
+  const torchBtn = el('button', {
+    id: 'torch-btn',
+    className: APP_STATE.torchOn ? 'px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-400 text-slate-950' : 'px-2.5 py-1 rounded-full text-xs font-semibold bg-black/55 text-white border border-white/20',
+    text: APP_STATE.torchOn ? '🔦 Torch: On' : '🔦 Torch',
+    onclick: (e) => { e.stopPropagation(); toggleCameraTorch(); }
+  });
+
+  const viewfinder = el('div', {
+    className: 'relative rounded-2xl overflow-hidden coin-well border border-slate-700 shadow-md aspect-square max-h-[330px] mx-auto w-full',
+    onclick: (e) => {
+      const rect = e.currentTarget.getBoundingClientRect();
+      focusRing.style.left = (e.clientX - rect.left - 22) + 'px';
+      focusRing.style.top = (e.clientY - rect.top - 22) + 'px';
+      focusRing.classList.remove('hidden');
+      clearTimeout(window._focusTimer);
+      window._focusTimer = setTimeout(() => focusRing.classList.add('hidden'), 900);
+    }
+  }, [
+    el('video', { id: 'live-video', playsInline: true, muted: true, className: 'w-full h-full object-cover' }),
+    focusRing,
+    el('div', { className: 'absolute inset-0 pointer-events-none flex items-center justify-center' }, [guideBox]),
+    el('div', { className: 'absolute top-3 inset-x-3 flex items-center justify-between' }, [zoomCtrl, centerPill, torchBtn]),
+    el('div', { className: 'absolute bottom-2.5 inset-x-0 text-center pointer-events-none' }, [
+      el('span', { className: 'text-[11px] text-white/80 bg-black/45 px-2.5 py-0.5 rounded-full', text: 'Tap to focus • Align inside frame' })
+    ])
+  ]);
+  root.appendChild(viewfinder);
+
+  if (!isNoodling) {
+    const slots = [
+      { id: 'front', label: 'Obverse', img: APP_STATE.currentCapture.front },
+      { id: 'back', label: 'Reverse', img: APP_STATE.currentCapture.back }
+    ];
+    for (let i = 0; i < 10; i++) {
+      slots.push({ id: 'extra_' + i, label: 'Extra ' + (i + 1), img: APP_STATE.currentCapture.extras[i] || '' });
+    }
+
+    const slotStrip = el('div', { className: 'flex gap-2 overflow-x-auto no-scrollbar pb-0.5' },
+      slots.map((s) => {
+        const active = APP_STATE.activeSlot === s.id;
+        const well = el('div', {
+          className: 'w-11 h-11 mx-auto coin-well ' + (isCoin ? 'rounded-full' : 'rounded-lg') + ' flex items-center justify-center overflow-hidden border border-slate-600'
+        }, [
+          s.img
+            ? el('img', { src: s.img, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-cover') })
+            : el('span', { className: 'text-slate-400 text-sm', text: s.id.startsWith('extra') ? '+' : '○' })
+        ]);
+        return el('button', {
+          className: 'shrink-0 w-[68px] p-1.5 rounded-xl border text-center transition ' + (active ? 'bg-amber-50/70 border-amber-400 ring-1 ring-amber-400' : 'bg-white border-slate-200'),
+          onclick: () => { APP_STATE.activeSlot = s.id; renderApp(); }
+        }, [
+          well,
+          el('div', { className: 'text-[10px] font-medium mt-1 truncate ' + (active ? 'text-slate-900 font-semibold' : 'text-slate-500'), text: s.label })
+        ]);
+      })
+    );
+
+    const headerRight = getSelectedSlotImage()
+      ? el('button', { className: 'text-[11px] font-semibold text-blue-600', text: '✂️ Crop / Rotate', onclick: editActiveSlotCrop })
+      : el('span', { className: 'text-[10px] text-slate-400', text: 'Single-side OK' });
+
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200/90 p-2.5 shadow-sm' }, [
+        el('div', { className: 'flex items-center justify-between mb-1.5 px-0.5' }, [
+          el('span', { className: 'text-[11px] font-semibold text-slate-600', text: 'Slots (Obverse, Reverse & 10 Extras)' }),
+          headerRight
+        ]),
+        slotStrip
+      ])
+    );
+  }
+
+  if (mode === 'batch') {
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 shadow-sm flex items-center justify-between gap-2' }, [
+        el('div', {}, [
+          el('div', { className: 'text-xs font-bold text-slate-900', text: 'Batch Queue: ' + APP_STATE.batchQueue.length + ' Item(s)' }),
+          el('div', { className: 'text-[11px] text-slate-500', text: 'Snap coins, then tap Queue or Batch AI' })
+        ]),
+        el('div', { className: 'flex gap-1.5' }, [
+          el('button', { className: 'px-2.5 py-1.5 rounded-xl bg-amber-100 text-amber-900 border border-amber-300 text-xs font-bold', text: '+ Queue', onclick: addCurrentToBatchQueue }),
+          el('button', { className: 'px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold', text: 'Batch AI (' + APP_STATE.batchQueue.length + ')', onclick: processBatchQueueWithAI })
+        ])
+      ])
+    );
+  }
+
+  if (isNoodling && APP_STATE.noodleResult) {
+    const r = APP_STATE.noodleResult;
+    const bannerMap = {
+      NEEDED: { bg: 'bg-emerald-600', title: 'NEEDED • Missing from AU List' },
+      POTENTIAL: { bg: 'bg-amber-500', title: 'CHECK VARIANT • Possible Mintmark / Error' },
+      RARE: { bg: 'bg-purple-600', title: 'RARE / HIGH VALUE • Set Aside!' },
+      UPGRADE: { bg: 'bg-blue-600', title: 'UPGRADE • Higher Grade Than Stock' },
+      SKIP: { bg: 'bg-slate-600', title: 'SKIP • Already Owned' }
+    };
+    const b = bannerMap[r.flag] || bannerMap.SKIP;
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-sm' }, [
+        el('div', { className: b.bg + ' text-white px-3.5 py-2 text-xs font-bold tracking-wide', text: b.title }),
+        el('div', { className: 'p-3.5 flex items-center justify-between gap-3' }, [
+          el('div', {}, [
+            el('div', { className: 'font-bold text-sm text-slate-900', text: r.year + ' ' + APP_STATE.noodleDenom + ' • ' + r.design }),
 el('div', { className: 'text-xs text-slate-600 mt-0.5', text: r.reason }),
 el('div', { className: 'text-[11px] text-slate-500 mt-1', text: 'Est. Grade: ' + r.grade + ' • Stock Best: ' + r.bestOwnedGrade + ' • Est: ' + formatMoney(r.estimatedValueAud) })
 ]),
@@ -561,7 +574,6 @@ onclick: () => { APP_STATE.noodleResult = null; renderApp(); }
 ])
 );
 }
-// Research Evaluation Card (Trade Fair)
 if (mode === 'research' && APP_STATE.researchResult) {
 const res = APP_STATE.researchResult;
 root.appendChild(
@@ -603,7 +615,6 @@ pushView({ screen: 'itemDetail', uuid: saved.uuid });
 ])
 );
 }
-// Bottom Camera Control Deck
 const galleryInput = el('input', {
 type: 'file',
 accept: 'image/*',
@@ -688,8 +699,7 @@ const queue = [...APP_STATE.batchQueue];
 APP_STATE.batchQueue = [];
 try {
 for (let i = 0; i < queue.length; i++) {
-showToast('Batch AI processing ' + (i + 1) + ' of ' + queue
-.length + '...', 12000);
+showToast('Batch AI processing ' + (i + 1) + ' of ' + queue.length + '...', 12000);
 const itemData = await buildItemFromAiScan(queue[i].capture, queue[i].subjectType, batchId);
 await saveCollectionItem(itemData);
 }
@@ -723,16 +733,14 @@ showToast(err.message || 'Research evaluation failed.');
 }
 }
 // ============================================================================
-// PART 2 OF 3: My Collection List, Multi-Toggle Filter Drawer & Coin Detail Page
+// PART 3 OF 4: My Collection List, Multi-Toggle Filter Drawer & Coin Detail Page
 // ============================================================================
 
 function applyCollectionQuery(items, filters, search, sort) {
   let list = [...items];
-
   if (filters.batchId) list = list.filter((i) => i.batchId === filters.batchId);
   if (filters.status === 'unsold') list = list.filter((i) => !i.isSold);
   else if (filters.status === 'sold') list = list.filter((i) => Boolean(i.isSold));
-
   if (filters.countries && filters.countries.length) list = list.filter((i) => filters.countries.includes(i.country));
   if (filters.categories && filters.categories.length) list = list.filter((i) => filters.categories.includes(i.category));
   if (filters.metals && filters.metals.length) {
@@ -753,41 +761,30 @@ function applyCollectionQuery(items, filters, search, sort) {
   const rarityRank = { 'Key Date': 4, 'Rare': 3, 'Scarce': 2, 'Common': 1 };
   list.sort((a, b) => {
     switch (sort) {
-      case 'value_desc':
-        return (Number(b.valueAud) || 0) - (Number(a.valueAud) || 0);
-      case 'value_asc':
-        return (Number(a.valueAud) || 0) - (Number(b.valueAud) || 0);
-      case 'year_asc':
-        return (parseInt(a.year, 10) || 0) - (parseInt(b.year, 10) || 0);
-      case 'year_desc':
-        return (parseInt(b.year, 10) || 0) - (parseInt(a.year, 10) || 0);
-      case 'grade_desc':
-        return (Number(b.gradeRank) || 0) - (Number(a.gradeRank) || 0);
-      case 'rarity':
-        return (rarityRank[b.rarity] || 0) - (rarityRank[a.rarity] || 0);
-      default:
-        return (b.createdAt || '').localeCompare(a.createdAt || '');
+      case 'value_desc': return (Number(b.valueAud) || 0) - (Number(a.valueAud) || 0);
+      case 'value_asc': return (Number(a.valueAud) || 0) - (Number(b.valueAud) || 0);
+      case 'year_asc': return (parseInt(a.year, 10) || 0) - (parseInt(b.year, 10) || 0);
+      case 'year_desc': return (parseInt(b.year, 10) || 0) - (parseInt(a.year, 10) || 0);
+      case 'grade_desc': return (Number(b.gradeRank) || 0) - (Number(a.gradeRank) || 0);
+      case 'rarity': return (rarityRank[b.rarity] || 0) - (rarityRank[a.rarity] || 0);
+      default: return (b.createdAt || '').localeCompare(a.createdAt || '');
     }
   });
-
   return list;
 }
 
 function buildCollectionItemRowNode(item, showPhotos) {
   const thumb = resolveListThumbnail(item);
   const isCoin = item.category === 'coin' || item.category === 'trade_coin';
-
   const gradeBadge = item.grade
     ? el('span', { className: 'text-[10px] font-bold px-1.5 py-0.5 rounded border ' + getGradeBadgeClass(item.grade), text: item.grade })
     : null;
-
   const tagPill = item.isSold
     ? el('span', { className: 'text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200', text: 'Sold' })
     : item.metal
     ? el('span', { className: 'text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-600 truncate max-w-[92px]', text: item.metal })
     : null;
 
-  // Compact Single-Line Row when Photos are toggled OFF
   if (!showPhotos) {
     return el(
       'div',
@@ -809,7 +806,6 @@ function buildCollectionItemRowNode(item, showPhotos) {
     );
   }
 
-  // Standard Photo Card Row with #2C313A Dark Charcoal Coin Well
   const well = el(
     'div',
     {
@@ -872,7 +868,6 @@ async function renderCollectionView() {
 
   const root = el('div', { className: 'space-y-2.5 pb-4' });
 
-  // Search Bar
   root.appendChild(
     el('div', { className: 'relative' }, [
       el('input', {
@@ -880,16 +875,12 @@ async function renderCollectionView() {
         value: APP_STATE.colSearch,
         placeholder: 'Search coins, banknotes, years, mintmarks...',
         className: 'w-full bg-white border border-slate-200 rounded-xl pl-8 pr-3 py-2 text-xs text-slate-900 placeholder-slate-400 shadow-xs focus:outline-none focus:border-blue-500',
-        oninput: (e) => {
-          APP_STATE.colSearch = e.target.value;
-          renderApp();
-        }
+        oninput: (e) => { APP_STATE.colSearch = e.target.value; renderApp(); }
       }),
       el('span', { className: 'absolute left-2.5 top-2 text-slate-400 text-xs', text: '🔍' })
     ])
   );
 
-  // Controls Bar
   const sortOptions = [
     { v: 'newest', l: 'Sort: Recent' },
     { v: 'value_desc', l: 'Value: High → Low' },
@@ -904,10 +895,7 @@ async function renderCollectionView() {
     'select',
     {
       className: 'bg-white border border-slate-200 rounded-xl px-2 py-1.5 text-xs font-medium text-slate-700',
-      onchange: (e) => {
-        APP_STATE.colSort = e.target.value;
-        renderApp();
-      }
+      onchange: (e) => { APP_STATE.colSort = e.target.value; renderApp(); }
     },
     sortOptions.map((o) => el('option', { value: o.v, selected: APP_STATE.colSort === o.v, text: o.l }))
   );
@@ -919,10 +907,7 @@ async function renderCollectionView() {
           'px-2.5 py-1.5 rounded-xl border text-xs font-semibold ' +
           (APP_STATE.colShowPhotos ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'),
         text: APP_STATE.colShowPhotos ? '🖼️ Photos On' : '☰ Compact',
-        onclick: () => {
-          APP_STATE.colShowPhotos = !APP_STATE.colShowPhotos;
-          renderApp();
-        }
+        onclick: () => { APP_STATE.colShowPhotos = !APP_STATE.colShowPhotos; renderApp(); }
       }),
       sortSelect,
       el('button', {
@@ -940,7 +925,6 @@ async function renderCollectionView() {
     ])
   );
 
-  // Batch Filter Banner
   if (APP_STATE.colFilters.batchId) {
     root.appendChild(
       el('div', { className: 'bg-amber-50 border border-amber-200 text-amber-900 text-xs px-3 py-2 rounded-xl flex items-center justify-between' }, [
@@ -950,19 +934,18 @@ async function renderCollectionView() {
     );
   }
 
-  // Multi-Toggle Filter Drawer
   if (APP_STATE.colFilterDrawerOpen) {
     const pf = _pendingColFilters || JSON.parse(JSON.stringify(APP_STATE.colFilters));
     const uniqueCountries = [...new Set(allItems.map((i) => i.country).filter(Boolean))];
     const uniqueDenoms = [...new Set(allItems.map((i) => i.denomination).filter(Boolean))];
-const categories = [
-{ id: 'coin', label: 'Coins' },
-{ id: 'banknote', label: 'Banknotes' },
-{ id: 'set', label: 'Sets' },
-{ id: 'pnc', label: 'PNCs' },
-{ id: 'trade_coin', label: 'Trade Coins' }
-];
-const metals = ['Gold', 'Silver', 'Bronze', 'Cupro-Nickel', 'Aluminium-Bronze', 'Polymer'];
+    const categories = [
+      { id: 'coin', label: 'Coins' },
+      { id: 'banknote', label: 'Banknotes' },
+      { id: 'set', label: 'Sets' },
+      { id: 'pnc', label: 'PNCs' },
+      { id: 'trade_coin', label: 'Trade Coins' }
+    ];
+    const metals = ['Gold', 'Silver', 'Bronze', 'Cupro-Nickel', 'Aluminium-Bronze', 'Polymer'];
 const rarities = ['Common', 'Scarce', 'Rare', 'Key Date'];
 const makeToggle = (group, val, label) => {
 const isOn = group === 'status' ? pf.status === val : (pf[group] || []).includes(val);
@@ -992,10 +975,7 @@ el('span', { className: 'font-bold text-xs text-slate-900 uppercase tracking-wid
 el('button', {
 className: 'text-xs text-slate-400',
 text: 'Close',
-onclick: () => {
-APP_STATE.colFilterDrawerOpen = false;
-renderApp();
-}
+onclick: () => { APP_STATE.colFilterDrawerOpen = false; renderApp(); }
 })
 ]),
 el('div', {}, [
@@ -1051,15 +1031,14 @@ renderApp();
 );
 root.appendChild(el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-md space-y-3' }, drawerChildren));
 }
-// Summary Bar
 root.appendChild(
 el('div', { className: 'flex items-center justify-between px-1 text-xs text-slate-500' }, [
 el('span', {}, ['Showing ', el('b', { className: 'text-slate-800', text: String(filtered.length) }), ' item(s)']),
 el('span', {}, ['Total: ', el('b', { className: 'text-slate-900', text: formatMoney(totalVal) })])
 ])
 );
-// List Container
-const listWrap = el(
+root.appendChild(
+el(
 'div',
 { className: APP_STATE.colShowPhotos ? 'space-y-2.5' : 'space-y-1.5' },
 filtered.length
@@ -1070,8 +1049,8 @@ className: 'bg-white rounded-2xl border border-slate-200 p-8 text-center text-xs
 text: 'No items match your current filters. Tap Add / Scan to capture your first coin or note!'
 })
 ]
+)
 );
-root.appendChild(listWrap);
 return root;
 }
 function clearColFilters() {
@@ -1088,9 +1067,6 @@ _pendingColFilters = null;
 APP_STATE.colFilterDrawerOpen = false;
 renderApp();
 }
-// ============================================================================
-// COIN DETAIL PAGE
-// ============================================================================
 async function renderItemDetailView(uuid) {
 const item = await db.items.where('uuid').equals(uuid).first();
 if (!item) {
@@ -1104,7 +1080,6 @@ const allPhotos = [
 ...(item.extraImages || []).map((src, idx) => ({ key: idx, label: 'Extra ' + (idx + 1), src }))
 ].filter((p) => p.src);
 const root = el('div', { className: 'space-y-3 pb-6' });
-// Side-by-side Obverse & Reverse Gallery
 const obverseBox = el(
 'div',
 {
@@ -1131,9 +1106,7 @@ const reverseBox = el(
 'div',
 {
 className: 'relative coin-well rounded-xl aspect-square flex items-center justify-center p-2 cursor-pointer overflow-hidden',
-onclick: () => {
-if (item.backImage) openPhotoInspector(item.backImage, item.title + ' • Reverse');
-}
+onclick: () => { if (item.backImage) openPhotoInspector(item.backImage, item.title + ' • Reverse'); }
 },
 [
 item.backImage
@@ -1193,7 +1166,6 @@ el('div', { className: 'grid grid-cols-2 gap-2.5' }, [obverseBox, reverseBox]),
 el('div', { className: 'flex items-center gap-2.5 overflow-x-auto no-scrollbar pt-1' }, [...extraStripItems, addExtraBtn])
 ])
 );
-// Main Specs Card (Value & Bullion boxes + Color-Coded Grade Badge + Unified AI Button)
 const gradeInput = el('input', {
 type: 'text',
 value: item.grade || '',
@@ -1263,7 +1235,6 @@ onclick: () => runUnifiedRegradeAndReprice(item.uuid)
 })
 ])
 );
-// Conditional Mintmark Guide (shown ONLY if unverified)
 if (!item.mintmarkVerified && (!item.mintmark || item.mintmark === 'Unknown') && item.mintmarkGuide) {
 const mmOpts = (item.mintmarkGuide.options || []).map((opt) =>
 el('button', {
@@ -1291,7 +1262,6 @@ el('div', { className: 'flex flex-wrap gap-1.5 pt-1' }, mmOpts)
 ])
 );
 }
-// Conditional Pending Errors Check (Yes/No buttons)
 const pendingErrors = (item.pendingErrors || []).filter(
 (err) => !(item.confirmedErrors || []).some((c) => c.id === err.id) && !(item.dismissedErrors || []).includes(err.id)
 );
@@ -1332,7 +1302,6 @@ errSvg
 ])
 );
 }
-// Confirmed Errors & Manual Fact Entry
 const manualErrInput = el('input', {
 type: 'text',
 placeholder: 'Add known error / variety (treated as fact)...',
@@ -1364,7 +1333,6 @@ renderApp();
 ])
 ])
 );
-// Set Contents (if RAM Proof/Mint Set)
 if (item.subItems && item.subItems.length) {
 root.appendChild(
 el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2' }, [
@@ -1382,7 +1350,6 @@ el('span', { className: 'text-slate-400', text: sub.denomination || '' })
 ])
 );
 }
-// Special Details, Storage Location & Mark as Sold
 const specialTextarea = el('textarea', {
 rows: '2',
 placeholder: 'e.g. Contemporary forgery, die crack through date, light cleaning...',
@@ -1481,7 +1448,7 @@ showToast(err.message || 'AI re-grade failed.');
 }
 }
 // ============================================================================
-// PART 3 OF 3: AU List, Needed Reference, My Stock, Stats, Settings & Bootstrap
+// PART 4 OF 4: AU List, Needed Reference, My Stock, Stats, Settings & Bootstrap
 // ============================================================================
 
 async function getLiveAuChecklist() {
@@ -1831,9 +1798,6 @@ renderApp();
 showToast(err.message || 'Refresh failed.');
 }
 }
-// ============================================================================
-// AU LIST DRILL-DOWN 1: NEEDED COIN REFERENCE SCREEN
-// ============================================================================
 async function renderAuNeededDetailView(key) {
 const entry = (db.auChecklist ? await db.auChecklist.get(key) : null) || AU_CATALOG_MAP[key];
 if (!entry) return el('div', { className: 'bg-white rounded-2xl p-6 text-center text-xs text-slate-500', text: 'Coin reference not found.' });
@@ -1937,9 +1901,6 @@ renderApp();
 showToast(err.message || 'Failed to fetch AI specs.');
 }
 }
-// ============================================================================
-// AU LIST DRILL-DOWN 2: MY STOCK (OWNED COPIES FOR SELECTED CHECKLIST COIN)
-// ============================================================================
 async function renderAuStockView(key) {
 const allCatalog = await getLiveAuChecklist();
 const entry = allCatalog.find((e) => e.key === key);
@@ -1970,9 +1931,6 @@ onclick: () => pushView({ screen: 'auNeeded', key })
 el('div', { className: 'space-y-2' }, stock.map((item) => buildCollectionItemRowNode(item, APP_STATE.colShowPhotos)))
 ]);
 }
-// ============================================================================
-// STATS & ANALYTICS VIEW (Split Gold/Silver Melt Donut + Top 20/50/100 Lists)
-// ============================================================================
 async function renderStatsView() {
 const allItems = await db.items.toArray();
 const filtered = applyCollectionQuery(allItems, APP_STATE.statsFilters, '', 'value_desc');
@@ -2159,9 +2117,6 @@ el('span', { className: 'text-slate-400 shrink-0', text: '›' })
 ])
 ]);
 }
-// ============================================================================
-// SETTINGS MODAL (4-Stop iCloud Sync Slider + Downgrade Confirm + ZIP + Global Re-Price)
-// ============================================================================
 const SYNC_TIERS = ['off', 'minimal', 'partial', 'full'];
 const SYNC_DESCRIPTIONS = {
 off: 'Off: Disables iCloud sync and removes synced files from iCloud (local data stays untouched).',
@@ -2323,7 +2278,7 @@ el('label', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', 
 el('input', {
 type: 'password',
 value: apiKey,
-placeholder: 'Paste AIza... key here',
+placeholder: 'Paste AQ.Ab... or AIza... key here',
 className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-3 py-2 text-xs text-slate-900',
 onchange: async (e) => {
 await setSetting('geminiApiKey', e.target.value.trim());
@@ -2367,9 +2322,6 @@ modal.classList.add('hidden');
 modal.replaceChildren();
 updateHeaderStatus();
 }
-// ============================================================================
-// MAIN RENDER ROUTER & BOOTSTRAP
-// ============================================================================
 async function renderApp() {
 renderHeaderChrome();
 await updateHeaderStatus();
