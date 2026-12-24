@@ -122,7 +122,7 @@ async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subject
     '  "mintage": "Official mintage figure as string e.g. 54,000",',
     '  "rarity": "Common | Scarce | Rare | Key Date",',
     '  "grade": "Estimated Sheldon/Australian grade e.g. VF 30 or AU 58 or MS 63",',
-    '  "metal": "Exact metal and purity % e.g. .986 Gold (98.6%), .925 Silver (92.5%), Aluminium-Bronze, Cupro-Nickel, Bronze",',
+    '  "metal": "Always put base metal first followed by decimal purity where relevant e.g. Gold .986, Gold .917, Silver .925, Silver .800, Silver .500, Aluminium-Bronze, Cupro-Nickel, Bronze",',
     '  "fineWeightOz": 0.0,',
     '  "goldBullionAud": 0.0,',
     '  "silverBullionAud": 0.0,',
