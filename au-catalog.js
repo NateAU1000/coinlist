@@ -43,8 +43,11 @@ function getStandardCoinAssetPath(denomination, year) {
   if (d === 'shilling') return y <= 1936 ? './images/std-shilling-early.png' : './images/std-shilling-late.png';
   if (d === 'florin') return y <= 1936 ? './images/std-florin-early.png' : './images/std-florin-late.png';
   if (d === 'crown') return './images/std-crown.png';
+  if (d === 'sovereign') return './images/std-soverign.png';
+  if (d === 'half sovereign') return './images/std-halfdoverign.png';
   return '';
 }
+
 
 
 const AU_DENOMINATIONS = {
@@ -91,7 +94,7 @@ function buildStarterAuCatalogArray() {
       ring: meta.ring,
       badge: badgeText
     });
-    const customPng = (!isSpecial || item.key === 'AU_DEC_50C_1966_ROUND')
+    const customPng = (!isSpecial || item.key === 'AU_DEC_50C_1966_ROUND' || item.denomination === 'Sovereign' || item.denomination === 'Half Sovereign')
       ? getStandardCoinAssetPath(item.denomination, item.year)
       : '';
 
