@@ -1442,10 +1442,15 @@ async function getLiveAuChecklist() {
           const y = parseInt(cur.year, 10) || 0;
           const fixedSys = (y > 0 && y < 1966) ? 'PreDecimal' : cur.system;
           const needsImgSync = (!cur.image || cur.image.startsWith('data:image/svg+xml')) && !catEntry.image.startsWith('data:image/svg+xml');
-          if (fixedSys !== cur.system || needsImgSync) {
+          const needsTypeSync = cur.entryType !== catEntry.entryType || cur.label !== catEntry.label;
+          if (fixedSys !== cur.system || needsImgSync || needsTypeSync) {
             toPut.push({
               ...cur,
               system: fixedSys,
+              label: catEntry.label,
+              shortLabel: catEntry.shortLabel,
+              entryType: catEntry.entryType,
+              isDistinctDesign: catEntry.isDistinctDesign,
               image: needsImgSync ? catEntry.image : cur.image,
               fallbackImage: catEntry.fallbackImage
             });
