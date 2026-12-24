@@ -1,4 +1,4 @@
-// au-catalog.js — Custom Standard Reverse PNGs, Fallback SVGs & AU Catalog
+// au-catalog.js — Complete Australian Decimal & Pre-Decimal Catalog
 
 function buildCoinSvg({ denom, label, sub = '', color = '#cbd5e1', ring = '#94a3b8', badge = '' }) {
   const safeDenom = String(denom).slice(0, 6);
@@ -6,7 +6,6 @@ function buildCoinSvg({ denom, label, sub = '', color = '#cbd5e1', ring = '#94a3
   const badgeMarkup = badge
     ? '<rect x="26" y="83" width="68" height="16" rx="8" fill="#0f172a"/><text x="60" y="94" font-family="sans-serif" font-weight="700" font-size="8.5" text-anchor="middle" fill="#fbbf24">' + badge + '</text>'
     : '';
-
   const ns = 'http:' + '//' + ['www', 'w3', 'org'].join('.') + '/2000/svg';
   const svgStr =
     '<svg xmlns="' + ns + '" viewBox="0 0 120 120">' +
@@ -19,9 +18,7 @@ function buildCoinSvg({ denom, label, sub = '', color = '#cbd5e1', ring = '#94a3
     '<circle cx="60" cy="60" r="49" fill="none" stroke="#0f172a" stroke-opacity="0.22" stroke-width="1.5" stroke-dasharray="3,2"/>' +
     '<text x="60" y="54" font-family="sans-serif" font-weight="800" font-size="22" text-anchor="middle" fill="#0f172a">' + safeDenom + '</text>' +
     '<text x="60" y="74" font-family="sans-serif" font-weight="600" font-size="9.5" text-anchor="middle" fill="#1e293b">' + safeSub + '</text>' +
-    badgeMarkup +
-    '</svg>';
-
+    badgeMarkup + '</svg>';
   return 'data:image/svg+xml;utf8,' + encodeURIComponent(svgStr);
 }
 
@@ -47,8 +44,6 @@ function getStandardCoinAssetPath(denomination, year) {
   if (d === 'half sovereign') return './images/std-halfdoverign.png';
   return '';
 }
-
-
 
 const AU_DENOMINATIONS = {
   Decimal: [
@@ -86,100 +81,233 @@ function buildStarterAuCatalogArray() {
     const meta = AU_DENOMINATIONS[item.system].find((d) => d.id === item.denomination) || { color: '#cbd5e1', ring: '#94a3b8', metal: '' };
     const isSpecial = Boolean(item.isDistinctDesign || item.entryType === 'error' || item.entryType === 'mintmark' || item.entryType === 'commemorative');
     const badgeText = item.entryType === 'error' ? 'ERROR' : (item.mintmark && item.mintmark !== 'None' ? 'MM: ' + item.mintmark : (isSpecial ? 'SPECIAL' : ''));
-    const fallbackSvg = buildCoinSvg({
-      denom: item.denomination,
-      label: item.year,
-      sub: isSpecial ? (item.shortLabel || item.label) : 'Standard Design',
-      color: meta.color,
-      ring: meta.ring,
-      badge: badgeText
-    });
+    const fallbackSvg = buildCoinSvg({ denom: item.denomination, label: item.year, sub: isSpecial ? (item.shortLabel || item.label) : 'Standard Design', color: meta.color, ring: meta.ring, badge: badgeText });
     const customPng = (!isSpecial || item.key === 'AU_DEC_50C_1966_ROUND' || item.denomination === 'Sovereign' || item.denomination === 'Half Sovereign')
       ? getStandardCoinAssetPath(item.denomination, item.year)
       : '';
-
     entries.push({
-      key: item.key,
-      system: item.system,
-      denomination: item.denomination,
-      year: String(item.year),
-      mintmark: item.mintmark || 'None',
-      label: item.label,
-      shortLabel: item.shortLabel || item.label,
-      entryType: item.entryType || 'standard',
-      isDistinctDesign: isSpecial,
-      priceAud: item.defaultPriceAud || 2,
-      uncPriceAud: Math.round((item.defaultPriceAud || 2) * 3),
-      mintage: item.mintage || '',
-      composition: meta.metal || '',
-      designer: '',
-      howToSpot: item.howToSpot || '',
-      image: customPng || fallbackSvg,
-      fallbackImage: fallbackSvg,
-      updatedAt: new Date().toISOString()
+      key: item.key, system: item.system, denomination: item.denomination, year: String(item.year),
+      mintmark: item.mintmark || 'None', label: item.label, shortLabel: item.shortLabel || item.label,
+      entryType: item.entryType || 'standard', isDistinctDesign: isSpecial,
+      priceAud: item.defaultPriceAud || 2, uncPriceAud: Math.round((item.defaultPriceAud || 2) * 3),
+      mintage: item.mintage || '', composition: meta.metal || '', designer: '', howToSpot: item.howToSpot || '',
+      image: customPng || fallbackSvg, fallbackImage: fallbackSvg, updatedAt: new Date().toISOString()
     });
   };
 
+  const addCommBatch = (denom, rows, defaultP) => {
+    rows.forEach((line, idx) => {
+      const parts = line.split('|');
+      const yr = parseInt(parts[0], 10);
+      const title = parts[1];
+      const price = parts[2] ? Number(parts[2]) : defaultP;
+      const slug = title.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 26) + '_' + idx;
+      add({ key: 'AU_DEC_' + denom.replace('$', 'D').toUpperCase() + '_' + yr + '_' + slug, system: 'Decimal', denomination: denom, year: yr, label: yr + ' ' + title + ' ' + denom, shortLabel: title, entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: price });
+    });
+  };
+
+  const skip2c = new Set('1986 1987 1990'.split(' ').map(Number));
   for (let y = 1966; y <= 1991; y++) {
     if (y !== 1986) add({ key: 'AU_DEC_1C_' + y, system: 'Decimal', denomination: '1c', year: y, label: y + ' 1 Cent', defaultPriceAud: y === 1968 ? 4 : 1 });
-    if (![1986, 1987, 1990].includes(y)) add({ key: 'AU_DEC_2C_' + y, system: 'Decimal', denomination: '2c', year: y, label: y + ' 2 Cents', defaultPriceAud: y === 1968 ? 5 : 1 });
+    if (!skip2c.has(y)) add({ key: 'AU_DEC_2C_' + y, system: 'Decimal', denomination: '2c', year: y, label: y + ' 2 Cents', defaultPriceAud: y === 1968 ? 5 : 1 });
   }
 
+  const skip5 = new Set('1985 1986 2017'.split(' ').map(Number));
+  const skip10 = new Set('1986 1987 1995 1996'.split(' ').map(Number));
+  const skip20 = new Set('1986 1987 1989 1990 1991 1992 1993'.split(' ').map(Number));
   for (let y = 1966; y <= 2026; y++) {
-    if (![1985, 1986, 2017].includes(y)) {
-      add({ key: 'AU_DEC_5C_' + y, system: 'Decimal', denomination: '5c', year: y, label: y === 2016 ? '2016 Decimal Changeover 5c' : y + ' 5 Cents', entryType: y === 2016 ? 'commemorative' : 'standard', isDistinctDesign: y === 2016, defaultPriceAud: y === 1972 ? 8 : 1 });
-    }
-    if (![1986, 1987, 1995, 1996].includes(y)) {
-      add({ key: 'AU_DEC_10C_' + y, system: 'Decimal', denomination: '10c', year: y, label: y === 2016 ? '2016 Decimal Changeover 10c' : y + ' 10 Cents', entryType: y === 2016 ? 'commemorative' : 'standard', isDistinctDesign: y === 2016, defaultPriceAud: y === 1985 || y === 2011 ? 3 : 1 });
-    }
-    if (![1986, 1987, 1989, 1990, 1991, 1992, 1993].includes(y)) {
-      const c20 = { 1995: '1995 UN 50th 20c', 2001: '2001 Federation 20c', 2003: '2003 Volunteers 20c', 2005: '2005 Coming Home 20c', 2010: '2010 ATO 20c', 2011: '2011 Royal Wedding 20c', 2013: '2013 Canberra Centenary 20c', 2016: '2016 Decimal Changeover 20c' }[y];
-      add({ key: 'AU_DEC_20C_' + y, system: 'Decimal', denomination: '20c', year: y, label: c20 || y + ' 20 Cents', entryType: c20 ? 'commemorative' : 'standard', isDistinctDesign: Boolean(c20), defaultPriceAud: 1 });
-    }
+    if (!skip5.has(y)) add({ key: 'AU_DEC_5C_' + y, system: 'Decimal', denomination: '5c', year: y, label: y + ' 5 Cents', defaultPriceAud: y === 1972 ? 8 : 1 });
+    if (!skip10.has(y)) add({ key: 'AU_DEC_10C_' + y, system: 'Decimal', denomination: '10c', year: y, label: y + ' 10 Cents', defaultPriceAud: y === 1985 || y === 2011 ? 3 : 1 });
+    if (!skip20.has(y)) add({ key: 'AU_DEC_20C_' + y, system: 'Decimal', denomination: '20c', year: y, label: y + ' 20 Cents', defaultPriceAud: 1 });
   }
   add({ key: 'AU_DEC_20C_1966_WAVY', system: 'Decimal', denomination: '20c', year: 1966, mintmark: 'London', label: '1966 20c Wavy Baseline "2" Error', shortLabel: 'Wavy 2 Error', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 350, howToSpot: 'Curved baseline on the "2" in 20.' });
+  addCommBatch('5c', ['2016|50th Anniversary of Decimal Currency|2'], 2);
+  addCommBatch('10c', ['2016|50th Anniversary of Decimal Currency|2'], 2);
+  addCommBatch('20c', [
+    '1995|50th Anniversary of the United Nations|2', '2001|Centenary of Federation – Australian Capital Territory|3',
+    '2001|Centenary of Federation – New South Wales|3', '2001|Centenary of Federation – Norfolk Island|3',
+    '2001|Centenary of Federation – Northern Territory|3', '2001|Centenary of Federation – Queensland|3',
+    '2001|Centenary of Federation – South Australia|3', '2001|Centenary of Federation – Tasmania|3',
+    '2001|Centenary of Federation – Victoria|3', '2001|Centenary of Federation – Western Australia|3',
+    '2001|Tribute to Sir Donald Bradman|3', '2003|Australia\'s Volunteers|2',
+    '2005|60th Anniversary of the End of WWII|2', '2010|Centenary of the Australian Taxation Office|2',
+    '2011|100th Anniversary of International Women\'s Day|2', '2011|Royal Wedding|2',
+    '2011|10th Anniversary of the International Year of Volunteers|2', '2013|Centenary of Canberra|2',
+    '2016|50th Anniversary of Decimal Currency|2'
+  ], 2);
 
   add({ key: 'AU_DEC_50C_1966_ROUND', system: 'Decimal', denomination: '50c', year: 1966, label: '1966 Round 80% Silver 50c', shortLabel: '1966 Round 50c', entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: 22 });
-  const c50 = { 1970: '1970 Captain Cook 50c', 1977: '1977 Silver Jubilee 50c', 1981: '1981 Royal Wedding 50c', 1982: '1982 Commonwealth Games 50c', 1988: '1988 Bicentenary 50c', 1991: '1991 Decimal 25th Ram 50c', 1994: '1994 Year of Family 50c', 1995: '1995 Weary Dunlop 50c', 1998: '1998 Bass & Flinders 50c', 2000: '2000 Millennium 50c', 2001: '2001 Federation 50c', 2002: '2002 Year of Outback 50c', 2004: '2004 Student Design 50c', 2005: '2005 WWII Remembrance 50c', 2010: '2010 Australia Day 50c', 2014: '2014 AIATSIS 50c', 2016: '2016 Decimal Changeover 50c', 2019: '2019 Indigenous Languages 50c' };
+  const skip50 = new Set('1986 1987 1989 1990 1992'.split(' ').map(Number));
   for (let y = 1969; y <= 2026; y++) {
-    if (![1986, 1987, 1989, 1990, 1992].includes(y)) {
-      add({ key: 'AU_DEC_50C_' + y, system: 'Decimal', denomination: '50c', year: y, label: c50[y] || y + ' 50 Cents', entryType: c50[y] ? 'commemorative' : 'standard', isDistinctDesign: Boolean(c50[y]), defaultPriceAud: y === 1985 || y === 1993 ? 4 : 2 });
-    }
+    if (!skip50.has(y)) add({ key: 'AU_DEC_50C_' + y, system: 'Decimal', denomination: '50c', year: y, label: y + ' Coat of Arms 50c', defaultPriceAud: y === 1985 || y === 1993 ? 4 : 2 });
   }
   add({ key: 'AU_DEC_50C_2000_INCFLAG', system: 'Decimal', denomination: '50c', year: 2000, label: '2000 Millennium 50c Incused Flag Error', shortLabel: 'Incused Flag', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 65, howToSpot: 'Cross of St George on the Australian flag is recessed instead of raised.' });
-
-  const c1d = { 1986: '1986 Year of Peace $1', 1988: '1988 First Fleet Kangaroo $1', 1993: '1993 Landcare $1', 1996: '1996 Henry Parkes $1', 1997: '1997 Kingsford Smith $1', 1999: '1999 Older Persons $1', 2001: '2001 Federation $1', 2003: '2003 Volunteers / Suffragettes $1', 2005: '2005 Gallipoli Dancing Man $1', 2007: '2007 APEC $1', 2008: '2008 Scouting $1', 2014: '2014 ANZAC Centenary $1', 2016: '2016 Decimal Changeover $1', 2019: '2019 35th Mob of Roos (A/U/S) $1', 2020: '2020 Qantas Centenary $1', 2022: '2022 Frontline Workers $1' };
+  addCommBatch('50c', [
+    '1970|Bicentenary of Captain James Cook\'s Voyage|4', '1977|Silver Jubilee of Queen Elizabeth II|3',
+    '1981|Royal Wedding of Prince Charles and Lady Diana|3', '1982|XII Commonwealth Games|3',
+    '1988|Australian Bicentenary|3', '1991|25th Anniversary of Decimal Currency|4',
+    '1994|International Year of the Family|3', '1995|50th Anniversary of the End of WWII|3',
+    '1998|Bicentenary of Bass and Flinders\' Circumnavigation of Tasmania|3', '2000|Millennium|3',
+    '2000|Royal Visit of Queen Elizabeth II|4', '2001|Centenary of Federation – Australia|3',
+    '2001|Centenary of Federation – Australian Capital Territory|4', '2001|Centenary of Federation – New South Wales|4',
+    '2001|Centenary of Federation – Norfolk Island|4', '2001|Centenary of Federation – Northern Territory|4',
+    '2001|Centenary of Federation – Queensland|4', '2001|Centenary of Federation – South Australia|4',
+    '2001|Centenary of Federation – Tasmania|4', '2001|Centenary of Federation – Victoria|4',
+    '2001|Centenary of Federation – Western Australia|4', '2002|Year of the Outback|3',
+    '2003|Australia\'s Volunteers|3', '2004|Primary School Design Competition|3',
+    '2005|60th Anniversary of the End of WWII|3', '2005|XVIII Commonwealth Games|3',
+    '2010|Australia Day|3', '2014|50th Anniversary of AIATSIS|3',
+    '2016|50th Anniversary of Decimal Currency|3', '2017|25th Anniversary of the Mabo Decision & 50th Anniversary of the 1967 Referendum|3',
+    '2019|International Year of Indigenous Languages|3', '2024|50th Anniversary of NAIDOC|3', '2026|Unity|3'
+  ], 3);
+  const skip1d = new Set('1987 1989 1990 1991 1992'.split(' ').map(Number));
   for (let y = 1984; y <= 2026; y++) {
-    if (![1987, 1989, 1990, 1991, 1992].includes(y)) {
-      add({ key: 'AU_DEC_1D_' + y, system: 'Decimal', denomination: '$1', year: y, label: c1d[y] || y + ' 1 Dollar', entryType: c1d[y] ? 'commemorative' : 'standard', isDistinctDesign: Boolean(c1d[y]), defaultPriceAud: 2 });
-    }
+    if (!skip1d.has(y)) add({ key: 'AU_DEC_1D_' + y, system: 'Decimal', denomination: '$1', year: y, label: y + ' Mob of Roos $1', defaultPriceAud: 2 });
   }
   add({ key: 'AU_DEC_1D_2000_MULE', system: 'Decimal', denomination: '$1', year: 2000, label: '2000 $1 / 10c Obverse Mule Error', shortLabel: '$1/10c Mule', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 1800, howToSpot: 'Distinct double rim on the obverse caused by a smaller 10c obverse die.' });
 
-  const c2d = { 2012: '2012 Red Poppy $2', 2013: '2013 Purple Coronation $2', 2014: '2014 Green Dove $2', 2015: '2015 Red Flanders / ANZAC $2', 2016: '2016 Olympic Rings / Changeover $2', 2017: '2017 Possum Magic / Rosemary $2', 2018: '2018 Invictus / Armistice $2', 2019: '2019 Police / Mr Squiggle $2', 2020: '2020 Firefighters / T20 Cricket $2', 2021: '2021 Indigenous Service / Ambulance $2', 2022: '2022 Honey Bee / Frontline $2', 2023: '2023 Matildas / Vegemite $2' };
+  addCommBatch('$1', [
+    '1986|International Year of Peace|3', '1988|Australian Bicentenary|3', '1993|Landcare Australia|3',
+    '1996|Sir Henry Parkes|3', '1997|Sir Charles Kingsford Smith|3', '1999|International Year of Older Persons|3',
+    '2001|Centenary of Federation|3', '2001|International Year of Volunteers|3', '2002|Year of the Outback|3',
+    '2003|Australia\'s Volunteers|3', '2003|Centenary of Women\'s Suffrage|3', '2005|60th Anniversary of the End of WWII|3',
+    '2007|APEC Australia|3', '2008|Centenary of Scouting|3', '2009|Centenary of the Age Pension|3',
+    '2010|Centenary of Girl Guiding|3', '2011|CHOGM|3', '2014|Centenary of ANZAC|3',
+    '2015|Centenary of ANZAC|3', '2016|50th Anniversary of Decimal Currency|4', '2016|Centenary of ANZAC|3',
+    '2017|Centenary of ANZAC|3', '2018|Centenary of ANZAC|3',
+    '2019|35th Anniversary of the $1 Coin – \'A\' Privy Mark|4', '2019|35th Anniversary of the $1 Coin – \'U\' Privy Mark|4',
+    '2019|35th Anniversary of the $1 Coin – \'S\' Privy Mark|4', '2020|Centenary of Qantas|4',
+    '2020|Donation Dollar|3', '2021|Donation Dollar|3',
+    '2022|Australian Dinosaurs – Australovenator|4', '2022|Australian Dinosaurs – Diamantinasaurus|4',
+    '2022|Australian Dinosaurs – Kunbarrasaurus|4', '2022|Australian Dinosaurs – Leaellynasaura|4',
+    '2026|Mob of Six Roos|4',
+    '2019|A – Australia Post (Great Aussie Coin Hunt 1)|4', '2019|B – Boomerang (Great Aussie Coin Hunt 1)|4',
+    '2019|C – Cricket (Great Aussie Coin Hunt 1)|4', '2019|D – Didgeridoo (Great Aussie Coin Hunt 1)|4',
+    '2019|E – Esky (Great Aussie Coin Hunt 1)|4', '2019|F – Footy (Great Aussie Coin Hunt 1)|4',
+    '2019|G – G\'day (Great Aussie Coin Hunt 1)|4', '2019|H – Hills Hoist (Great Aussie Coin Hunt 1)|4',
+    '2019|I – Iced VoVo (Great Aussie Coin Hunt 1)|4', '2019|J – Jackaroo & Jillaroo (Great Aussie Coin Hunt 1)|4',
+    '2019|K – Kangaroo (Great Aussie Coin Hunt 1)|4', '2019|L – Lamington (Great Aussie Coin Hunt 1)|4',
+    '2019|M – Meat Pie (Great Aussie Coin Hunt 1)|4', '2019|N – Neighbours (Great Aussie Coin Hunt 1)|4',
+    '2019|O – Outback (Great Aussie Coin Hunt 1)|4', '2019|P – Platypus (Great Aussie Coin Hunt 1)|4',
+    '2019|Q – Quokka (Great Aussie Coin Hunt 1)|4', '2019|R – Royal Flying Doctor Service (Great Aussie Coin Hunt 1)|4',
+    '2019|S – Surf Life Saving (Great Aussie Coin Hunt 1)|4', '2019|T – Thongs (Great Aussie Coin Hunt 1)|4',
+    '2019|U – Ute (Great Aussie Coin Hunt 1)|4', '2019|V – Vegemite (Great Aussie Coin Hunt 1)|4',
+    '2019|W – Weet-Bix (Great Aussie Coin Hunt 1)|4', '2019|X – Xantippe (Great Aussie Coin Hunt 1)|4',
+    '2019|Y – Yowie (Great Aussie Coin Hunt 1)|4', '2019|Z – Zooper Dooper (Great Aussie Coin Hunt 1)|4',
+    '2021|A – Akubra (Great Aussie Coin Hunt 2)|4', '2021|B – BBQ (Great Aussie Coin Hunt 2)|4',
+    '2021|C – Cherry Ripe (Great Aussie Coin Hunt 2)|4', '2021|D – Dingo (Great Aussie Coin Hunt 2)|4',
+    '2021|E – Emu (Great Aussie Coin Hunt 2)|4', '2021|F – Flies (Great Aussie Coin Hunt 2)|4',
+    '2021|G – Great Barrier Reef (Great Aussie Coin Hunt 2)|4', '2021|H – Home and Away (Great Aussie Coin Hunt 2)|4',
+    '2021|I – Ironbark (Great Aussie Coin Hunt 2)|4', '2021|J – Jolly Swagman (Great Aussie Coin Hunt 2)|4',
+    '2021|K – Koala (Great Aussie Coin Hunt 2)|4', '2021|L – Lyrebird (Great Aussie Coin Hunt 2)|4',
+    '2021|M – Milo (Great Aussie Coin Hunt 2)|4', '2021|N – Nobby\'s Nuts (Great Aussie Coin Hunt 2)|4',
+    '2021|O – Opera House (Great Aussie Coin Hunt 2)|4', '2021|P – Pavlova (Great Aussie Coin Hunt 2)|4',
+    '2021|Q – Queen Victoria Market (Great Aussie Coin Hunt 2)|4', '2021|R – Redback Spider (Great Aussie Coin Hunt 2)|4',
+    '2021|S – Sydney Harbour Bridge (Great Aussie Coin Hunt 2)|4', '2021|T – Tim Tam (Great Aussie Coin Hunt 2)|4',
+    '2021|U – Ulysses Butterfly (Great Aussie Coin Hunt 2)|4', '2021|V – Victa Lawnmower (Great Aussie Coin Hunt 2)|4',
+    '2021|W – Witchetty Grub (Great Aussie Coin Hunt 2)|4', '2021|X – Xanthorrhoea (Great Aussie Coin Hunt 2)|4',
+    '2021|Y – Yabby (Great Aussie Coin Hunt 2)|4', '2021|Z – Zinc Sunscreen (Great Aussie Coin Hunt 2)|4',
+    '2022|A – Aussie, Aussie, Aussie (Great Aussie Coin Hunt 3)|4', '2022|B – Bushrangers (Great Aussie Coin Hunt 3)|4',
+    '2022|C – Cockatoo (Great Aussie Coin Hunt 3)|4', '2022|D – Darrell Lea (Great Aussie Coin Hunt 3)|4',
+    '2022|E – Echidna (Great Aussie Coin Hunt 3)|4', '2022|F – Farmers (Great Aussie Coin Hunt 3)|4',
+    '2022|G – Great Ocean Road (Great Aussie Coin Hunt 3)|4', '2022|H – Hooroo (Great Aussie Coin Hunt 3)|4',
+    '2022|I – Irukandji Jellyfish (Great Aussie Coin Hunt 3)|4', '2022|J – Jumbuck (Great Aussie Coin Hunt 3)|4',
+    '2022|K – Kelpie (Great Aussie Coin Hunt 3)|4', '2022|L – Luna Park Melbourne (Great Aussie Coin Hunt 3)|4',
+    '2022|M – Magpie (Great Aussie Coin Hunt 3)|4', '2022|N – Nullarbor Plain (Great Aussie Coin Hunt 3)|4',
+    '2022|O – Opal (Great Aussie Coin Hunt 3)|4', '2022|P – Pinnacles (Great Aussie Coin Hunt 3)|4',
+    '2022|Q – Quoll (Great Aussie Coin Hunt 3)|4', '2022|R – R.M. Williams (Great Aussie Coin Hunt 3)|4',
+    '2022|S – Surfing (Great Aussie Coin Hunt 3)|4', '2022|T – Tasmanian Devil (Great Aussie Coin Hunt 3)|4',
+    '2022|U – Undara Lava Caves (Great Aussie Coin Hunt 3)|4', '2022|V – Vanilla Slice (Great Aussie Coin Hunt 3)|4',
+    '2022|W – Wattle (Great Aussie Coin Hunt 3)|4', '2022|X – Crux (Great Aussie Coin Hunt 3)|4',
+    '2022|Y – Yarra Valley (Great Aussie Coin Hunt 3)|4', '2022|Z – Zebra Finch (Great Aussie Coin Hunt 3)|4',
+    '2023|The Big Banana (Aussie Big Things)|4', '2023|Big Blue Heeler (Aussie Big Things)|4',
+    '2023|The Big Jumping Croc (Aussie Big Things)|4', '2023|Giant Koala (Aussie Big Things)|4',
+    '2023|The Big Lobster (Aussie Big Things)|4', '2023|Giant Murray Cod (Aussie Big Things)|4',
+    '2023|The Big Pineapple (Aussie Big Things)|4', '2023|Giant Ram (Aussie Big Things)|4',
+    '2023|The Big Swoop (Aussie Big Things)|4', '2023|The Tasmanian Devil (Aussie Big Things)|4'
+  ], 4);
+  const skip2d = new Set('1991 1993'.split(' ').map(Number));
   for (let y = 1988; y <= 2026; y++) {
-    if (![1991, 1993].includes(y)) {
-      add({ key: 'AU_DEC_2D_' + y, system: 'Decimal', denomination: '$2', year: y, label: c2d[y] || y + ' 2 Dollars', entryType: c2d[y] ? 'commemorative' : 'standard', isDistinctDesign: Boolean(c2d[y]), defaultPriceAud: c2d[y] ? 6 : 3 });
-    }
+    if (!skip2d.has(y)) add({ key: 'AU_DEC_2D_' + y, system: 'Decimal', denomination: '$2', year: y, label: y + ' Aboriginal Elder $2', defaultPriceAud: 3 });
   }
+  addCommBatch('$2', [
+    '2012|Remembrance Day (Gold / Uncoloured Poppy)|12', '2012|Remembrance Day (Red Poppy)|45',
+    '2013|60th Anniversary of Queen Elizabeth II\'s Coronation|35', '2014|Remembrance Day|12',
+    '2015|Lest We Forget – ANZAC Cove|10', '2015|Remembrance Day – In Flanders Fields|15',
+    '2016|50th Anniversary of Decimal Currency|6', '2016|Rio Olympic Games – Blue Ring|8',
+    '2016|Rio Olympic Games – Black Ring|8', '2016|Rio Olympic Games – Red Ring|8',
+    '2016|Rio Olympic Games – Yellow Ring|8', '2016|Rio Olympic Games – Green Ring|8',
+    '2016|Rio Paralympic Games|8', '2017|Lest We Forget – Napier Waller\'s Mosaic|8',
+    '2017|Remembrance Day – Rosemary|8', '2017|Possum Magic – Happy Hush|8',
+    '2017|Possum Magic – Invisible Hush|8', '2017|Possum Magic – Purple Vegemite Hush|8',
+    '2018|Gold Coast Commonwealth Games – Blue|7', '2018|Gold Coast Commonwealth Games – Green|7',
+    '2018|Gold Coast Commonwealth Games – Red|7', '2018|Lest We Forget – Eternal Flame|8',
+    '2018|Invictus Games Sydney|7', '2018|Centenary of Armistice|7',
+    '2019|Mr Squiggle – Mr Squiggle and Friends|7', '2019|Mr Squiggle – Bill Steamshovel|7',
+    '2019|Mr Squiggle – Gus the Snail|7', '2019|Mr Squiggle – Blackboard|7',
+    '2019|100 Years of Repatriation|7', '2019|30th Anniversary of National Police Remembrance Day|7',
+    '2019|Australian Wallabies Rugby|7', '2020|ICC Women\'s T20 World Cup|6',
+    '2020|75th Anniversary of the End of World War II|7', '2020|Australia\'s Firefighters|7',
+    '2020|Tokyo Olympic Games – Resilience|7', '2020|Tokyo Olympic Games – Passion|7',
+    '2020|Tokyo Olympic Games – Courage|7', '2020|Tokyo Olympic Games – Striving|7',
+    '2020|Tokyo Olympic Games – Dedication|7', '2020|Tokyo Paralympic Games – Set To Soar|7',
+    '2021|Indigenous Military Service|7', '2021|Australian Ambulance Services|7',
+    '2021|50th Anniversary of the Aboriginal Flag|7', '2021|The Wiggles – Captain Feathersword|7',
+    '2021|The Wiggles – Dorothy the Dinosaur|7', '2021|The Wiggles – Wags the Dog|7',
+    '2021|The Wiggles – Henry the Octopus|7', '2022|Frontline Workers|6',
+    '2022|Honey Bee|7', '2022|75th Anniversary of Australian Peacekeeping|7',
+    '2022|Birmingham Commonwealth Games – \'A\'|7', '2022|Birmingham Commonwealth Games – \'U\'|7',
+    '2022|Birmingham Commonwealth Games – \'S\'|7', '2022|FIFA World Cup – Socceroos|7',
+    '2023|Vegemite Centenary – Yellow|7', '2023|Vegemite Centenary – Black|7',
+    '2023|Vegemite Centenary – Red|7', '2023|FIFA Women\'s World Cup – Matildas (Light Green)|7',
+    '2023|FIFA Women\'s World Cup – Matildas (Dark Green)|7', '2023|FIFA Women\'s World Cup – Matildas (Yellow)|7',
+    '2024|Animals in Remembrance|8', '2024|NRL|7', '2024|NRLW|7',
+    '2024|Paris Olympic Games – Community|7', '2024|Paris Olympic Games – Olympism|7',
+    '2024|Paris Olympic Games – Allez Aus|7', '2024|Paris Paralympic Games – Team|7',
+    '2025|Australian Open – Men\'s Tennis|7', '2025|Australian Open – Women\'s Tennis|7',
+    '2025|Australian Women\'s Weekly Children\'s Birthday Cake|8', '2025|80 Years On – Remembering World War II|7',
+    '2025|30th Anniversary of the Torres Strait Islander Flag|7', '2025|Australian Wallabies Rugby (Primary)|7',
+    '2025|Australian Wallabies Rugby (Alternate)|7', '2025|Australian Wallaroos Rugby (Primary)|7',
+    '2025|Australian Wallaroos Rugby (Alternate)|7', '2026|Matildas|7',
+    '2026|Lest We Forget – Dawn Service|7', '2026|We Will Remember Them – The Last Post|7',
+    '2026|Bingo and Bluey – Coloured Bluey|9', '2026|Bingo and Bluey – Coloured Bingo|9',
+    '2026|Bingo and Bluey – Camping|8', '2026|Bingo and Bluey – Rain|8',
+    '2026|Bingo and Bluey – Granny Mobile|8', '2026|Bingo and Bluey – Baby Race|8',
+    '2026|Bingo and Bluey – Sleepytime|8', '2026|2026 Australian Commonwealth Games Team|7',
+    '2026|Bright Ideas|7', '2026|Our Animals, Our Country|7'
+  ], 7);
 
-  const c5d = [
-    { year: 1988, label: '1988 Parliament House Opening $5', shortLabel: '1988 Parliament', price: 10 },
-    { year: 1990, label: '1990 ANZAC 75th Anniversary $5', shortLabel: '1990 ANZAC', price: 12 },
-    { year: 1992, label: '1992 International Year of Space $5', shortLabel: '1992 Space', price: 12 },
-    { year: 1994, label: '1994 Enfranchisement of Women $5', shortLabel: '1994 Women Vote', price: 12 },
-    { year: 1996, label: '1996 Sir Donald Bradman $5', shortLabel: '1996 Bradman', price: 15 },
-    { year: 1998, label: '1998 Royal Flying Doctor Service $5', shortLabel: '1998 RFDS', price: 14 },
-    { year: 2000, label: '2000 Phar Lap $5', shortLabel: '2000 Phar Lap', price: 15 },
-    { year: 2001, label: '2001 Centenary of Federation Finale $5', shortLabel: '2001 Finale', price: 14 },
-    { year: 2002, label: '2002 Battle of Sunda Strait $5', shortLabel: '2002 Sunda Strait', price: 15 },
-    { year: 2003, label: '2003 Rugby World Cup $5', shortLabel: '2003 Rugby WC', price: 15 },
-    { year: 2004, label: '2004 150th Anniversary of Eureka $5', shortLabel: '2004 Eureka', price: 15 },
-    { year: 2006, label: '2006 Melbourne Commonwealth Games $5', shortLabel: '2006 Comm Games', price: 14 }
-  ];
-  for (const item5 of c5d) {
-    add({ key: 'AU_DEC_5D_' + item5.year, system: 'Decimal', denomination: '$5', year: item5.year, label: item5.label, shortLabel: item5.shortLabel, entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: item5.price });
-  }
+  addCommBatch('$5', [
+    '1988|Opening of Parliament House (Aluminium-Bronze)|10', '1990|75th Anniversary of ANZAC (Aluminium-Bronze)|12',
+    '1992|International Year of Space (Aluminium-Bronze)|12', '1994|Centenary of Women\'s Enfranchisement (Aluminium-Bronze)|12',
+    '1996|Sir Donald Bradman (Aluminium-Bronze)|15', '1998|Royal Flying Doctor Service (Bi-Metal)|14',
+    '2000|Phar Lap (Bi-Metal)|15', '2000|Sydney 2000 Olympic Games – #01 Aquatics (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #02 Athletics (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #03 Boxing (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #04 Canoe/Kayak (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #05 Hockey (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #06 Fencing (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #07 Badminton (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #08 Triathlon (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #09 Archery (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #10 Rowing (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #11 Judo (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #12 Handball (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #13 Gymnastics (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #14 Taekwondo (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #15 Basketball (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #16 Softball (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #17 Sailing (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #18 Volleyball (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #19 Modern Pentathlon (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #20 Football (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #21 Weightlifting (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #22 Tennis (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #23 Table Tennis (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #24 Shooting (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #25 Cycling (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #26 Equestrian (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #27 Baseball (Aluminium-Bronze)|12',
+    '2000|Sydney 2000 Olympic Games – #28 Wrestling (Aluminium-Bronze)|12', '2001|Centenary of Federation – Sir Donald Bradman Tribute (Bi-Metal)|15',
+    '2002|Battle of Sunda Strait – HMAS Perth (Bi-Metal)|15', '2002|Battle of Sunda Strait – USS Houston (Bi-Metal)|15',
+    '2003|Rugby World Cup (Aluminium-Bronze)|15', '2004|150 Years of Steam Railways in Australia (Aluminium-Bronze)|15',
+    '2004|Bicentenary of Tasmania \'H\' Mintmark (Aluminium-Bronze)|15', '2004|Sydney to Athens Olympic Heritage (Aluminium-Bronze)|15',
+    '2005|Australian Open Tennis Centenary (Aluminium-Bronze)|14', '2006|400th Anniversary of Dutch Voyages – Duyfken (Aluminium-Bronze)|14',
+    '2006|XVIII Commonwealth Games Melbourne – Queen\'s Baton Relay (Aluminium-Bronze)|14', '2006|XVIII Commonwealth Games Melbourne – Sporting Spirit (Aluminium-Bronze)|14',
+    '2007|Centenary of Surf Life Saving (Aluminium-Bronze)|14', '2008|100th Anniversary of Sir Donald Bradman\'s Birth (Aluminium-Bronze)|15',
+    '2011|Remembrance Day – Red Poppy (Coloured Aluminium-Bronze)|25', '2011|Royal Visit of Queen Elizabeth II (Aluminium-Bronze)|15',
+    '2014|Centenary of ANZAC – Triangular Silver Uncirculated|45', '2015|Australian Bravery (Gold-Plated Silver Uncirculated)|55',
+    '2015|Australian Lighthouses (Silver Uncirculated)|45', '2016|Lest We Forget – Triangular Silver Uncirculated|45',
+    '2023|Australian World Heritage Properties (Coloured Frosted Aluminium-Bronze)|18', '2023|FIFA Women\'s World Cup (0.5g Gold Frosted Uncirculated)|95',
+    '2023|Mini Money – Emu (0.5g Gold Frosted Uncirculated)|95'
+  ], 14);
   const skipPre = {
     Halfpenny: new Set('1937 1940 1941 1950 1956 1957 1958'.split(' ').map(Number)),
     Penny: new Set('1937 1945 1954'.split(' ').map(Number)),
@@ -215,15 +343,10 @@ function buildStarterAuCatalogArray() {
       const comm = preCommem[tag];
       const keyPrice = preKeyPrices[tag];
       add({
-        key: 'AU_PRE_' + r.denom.toUpperCase() + '_' + y,
-        system: 'PreDecimal',
-        denomination: r.denom,
-        year: y,
-        label: comm || (y + ' ' + r.denom),
-        shortLabel: comm || (y + ' ' + r.denom),
+        key: 'AU_PRE_' + r.denom.toUpperCase() + '_' + y, system: 'PreDecimal', denomination: r.denom, year: y,
+        label: comm || (y + ' ' + r.denom), shortLabel: comm || (y + ' ' + r.denom),
         entryType: comm ? 'commemorative' : (keyPrice ? 'mintmark' : 'standard'),
-        isDistinctDesign: Boolean(comm || keyPrice),
-        defaultPriceAud: keyPrice || r.price
+        isDistinctDesign: Boolean(comm || keyPrice), defaultPriceAud: keyPrice || r.price
       });
     }
   }
@@ -241,7 +364,6 @@ function buildStarterAuCatalogArray() {
     { denomination: 'Crown', year: 1938, mintmark: 'Melbourne', label: '1938 Key Date Crown', shortLabel: '1938 Key Crown', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: 260 }
   ];
 
-  // Post-Federation (1901+) Australian Gold Half Sovereigns & Sovereigns (Sydney S, Melbourne M, Perth P)
   const hsMints = [
     { y: 1901, m: 'Sydney (S)', p: 650 }, { y: 1901, m: 'Melbourne (M)', p: 650 }, { y: 1901, m: 'Perth (P)', p: 720 },
     { y: 1902, m: 'Sydney (S)', p: 620 }, { y: 1903, m: 'Sydney (S)', p: 640 }, { y: 1904, m: 'Perth (P)', p: 680 },
@@ -253,36 +375,25 @@ function buildStarterAuCatalogArray() {
     { y: 1915, m: 'Perth (P)', p: 650 }, { y: 1916, m: 'Sydney (S)', p: 620 }, { y: 1918, m: 'Perth (P)', p: 780 }
   ];
   for (const hs of hsMints) {
-    const code = hs.m.match(/\(([SMP])\)/)[1];
-    preExtra.push({
-      denomination: 'Half Sovereign', year: hs.y, mintmark: hs.m,
-      label: hs.y + '-' + code + ' Australian Gold Half Sovereign', shortLabel: hs.y + '-' + code + ' Half Sov',
-      entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: hs.p
-    });
+    const code = hs.m.slice(hs.m.indexOf('(') + 1, hs.m.indexOf(')'));
+    preExtra.push({ denomination: 'Half Sovereign', year: hs.y, mintmark: hs.m, label: hs.y + '-' + code + ' Australian Gold Half Sovereign', shortLabel: hs.y + '-' + code + ' Half Sov', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: hs.p });
   }
 
+  const skipMelb = new Set('1927 1928'.split(' ').map(Number));
   for (let y = 1901; y <= 1931; y++) {
     const mints = [];
     if (y <= 1926) mints.push('Sydney (S)');
-    if (y <= 1931 && ![1927, 1928].includes(y)) mints.push('Melbourne (M)');
+    if (y <= 1931 && !skipMelb.has(y)) mints.push('Melbourne (M)');
     if (y <= 1931) mints.push('Perth (P)');
     for (const m of mints) {
-      const code = m.match(/\(([SMP])\)/)[1];
+      const code = m.slice(m.indexOf('(') + 1, m.indexOf(')'));
       const isKey = (y === 1920 && code === 'S') || (y === 1929 && code === 'M') || (y === 1930 && code === 'M') || (y === 1930 && code === 'P') || (y === 1931 && code === 'P');
-      preExtra.push({
-        denomination: 'Sovereign', year: y, mintmark: m,
-        label: y + '-' + code + ' Australian Gold Sovereign', shortLabel: y + '-' + code + ' Sovereign',
-        entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: isKey ? 2800 : 1150
-      });
+      preExtra.push({ denomination: 'Sovereign', year: y, mintmark: m, label: y + '-' + code + ' Australian Gold Sovereign', shortLabel: y + '-' + code + ' Sovereign', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: isKey ? 2800 : 1150 });
     }
   }
 
   for (const p of preExtra) {
-    add({
-      key: 'AU_PRE_' + p.denomination.toUpperCase().replace(/\s+/g, '') + '_' + p.year + '_' + p.mintmark.toUpperCase().replace(/[^A-Z0-9]/g, ''),
-      system: 'PreDecimal',
-      ...p
-    });
+    add({ key: 'AU_PRE_' + p.denomination.toUpperCase().replace(/\s+/g, '') + '_' + p.year + '_' + p.mintmark.toUpperCase().replace(/[^A-Z0-9]/g, ''), system: 'PreDecimal', ...p });
   }
 
   return entries;
