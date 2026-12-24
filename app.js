@@ -1517,7 +1517,8 @@ async function renderChecklistView() {
     entries = entries.filter((e) => {
       const cost = Number(e.priceAud || e.defaultPriceAud || 2);
       const bucket = e.entryType === 'error' ? 'Error' : cost >= 200 ? 'Key Date / Rare' : cost >= 20 ? 'Scarce' : 'Common';
-      return APP_STATE.auFilters.rarities.includes(bucket);
+      const matchesCommem = APP_STATE.auFilters.rarities.includes('Commemorative') && e.entryType === 'commemorative';
+      return APP_STATE.auFilters.rarities.includes(bucket) || matchesCommem;
     });
   }
 
@@ -1685,7 +1686,7 @@ async function renderChecklistView() {
           ]),
           el('div', {}, [
             el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Rarity & Type' }),
-            el('div', { className: 'flex flex-wrap gap-1' }, ['Common', 'Scarce', 'Key Date / Rare', 'Error'].map((rar) => {
+            el('div', { className: 'flex flex-wrap gap-1' }, ['Common', 'Scarce', 'Key Date / Rare', 'Commemorative', 'Error'].map((rar) => {
               const on = APP_STATE.auFilters.rarities.includes(rar);
               return el('button', { className: 'px-2 py-1 rounded-lg text-[11px] font-semibold border ' + (on ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'), text: rar, onclick: () => { const i = APP_STATE.auFilters.rarities.indexOf(rar); if (i >= 0) APP_STATE.auFilters.rarities.splice(i, 1); else APP_STATE.auFilters.rarities.push(rar); renderApp(); } });
             }))
