@@ -1643,7 +1643,7 @@ async function renderChecklistView() {
     ]),
     el('div', { className: 'space-y-4 pt-1' }, groups.map((g) => el('div', { className: 'space-y-2' }, [
       el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 flex items-center gap-2.5 shadow-xs' }, [
-        g.headerSvg ? el('img', { src: g.headerSvg, className: 'w-10 h-10 shrink-0 rounded-full' }) : null,
+        g.headerDenom ? makeDenomCoinImg(g.headerDenom, 'w-10 h-10 shrink-0 rounded-full coin-circle object-cover') : null,
         el('div', { className: 'min-w-0' }, [el('div', { className: 'font-bold text-xs text-slate-900 truncate', text: g.headerTitle }), el('div', { className: 'text-[11px] text-slate-500', text: g.headerSub })])
       ]),
       el('div', { className: 'space-y-2' }, g.items.map(buildChecklistRowNode))
