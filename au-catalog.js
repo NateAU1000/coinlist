@@ -178,12 +178,12 @@ function buildStarterAuCatalogArray() {
     add({ key: 'AU_DEC_5D_' + item5.year, system: 'Decimal', denomination: '$5', year: item5.year, label: item5.label, shortLabel: item5.shortLabel, entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: item5.price });
   }
   const skipPre = {
-    Halfpenny: new Set([1937, 1940, 1941, 1950, 1956, 1957, 1958]),
-    Penny: new Set([1937, 1945, 1954]),
-    Threepence: new Set([1913, 1929, 1930, 1931, 1932, 1933, 1937, 1945, 1946]),
-    Sixpence: new Set([1913, 1915, 1929, 1930, 1931, 1932, 1933, 1937, 1947, 1949]),
-    Shilling: new Set([1919, 1923, 1929, 1930, 1932, 1937, 1945, 1947, 1949, 1951]),
-    Florin: new Set([1920, 1929, 1930, 1937, 1948, 1949, 1950, 1955])
+    Halfpenny: new Set('1937 1940 1941 1950 1956 1957 1958'.split(' ').map(Number)),
+    Penny: new Set('1937 1945 1954'.split(' ').map(Number)),
+    Threepence: new Set('1913 1929 1930 1931 1932 1933 1937 1945 1946'.split(' ').map(Number)),
+    Sixpence: new Set('1913 1915 1929 1930 1931 1932 1933 1937 1947 1949'.split(' ').map(Number)),
+    Shilling: new Set('1919 1923 1929 1930 1932 1937 1945 1947 1949 1951'.split(' ').map(Number)),
+    Florin: new Set('1920 1929 1930 1937 1948 1949 1950 1955'.split(' ').map(Number))
   };
   const preRanges = [
     { denom: 'Halfpenny', start: 1911, end: 1964, price: 3 },
