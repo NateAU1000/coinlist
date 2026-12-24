@@ -194,9 +194,6 @@ function buildStarterAuCatalogArray() {
     { denom: 'Florin', start: 1910, end: 1963, price: 14 }
   ];
   const preCommem = {
-    'Halfpenny_1939': '1939 Kangaroo Reverse Halfpenny',
-    'Penny_1938': '1938 First Kangaroo Reverse Penny',
-    'Shilling_1938': '1938 First Merino Ram Shilling',
     'Florin_1927': '1927 Canberra Parliament House Florin',
     'Florin_1934': '1934-35 Melbourne Centenary Florin',
     'Florin_1951': '1951 Federation Jubilee Florin',
