@@ -60,13 +60,13 @@ const AU_DENOMINATIONS = {
   PreDecimal: [
     { id: 'Halfpenny', name: 'Halfpenny', metal: 'Bronze', color: '#b45309', ring: '#78350f', order: 1 },
     { id: 'Penny', name: 'Penny', metal: 'Bronze', color: '#b45309', ring: '#78350f', order: 2 },
-    { id: 'Threepence', name: 'Threepence', metal: '92.5% / 50% Silver', color: '#f1f5f9', ring: '#94a3b8', order: 3 },
-    { id: 'Sixpence', name: 'Sixpence', metal: '92.5% / 50% Silver', color: '#f1f5f9', ring: '#94a3b8', order: 4 },
-    { id: 'Shilling', name: 'Shilling', metal: '92.5% / 50% Silver', color: '#f1f5f9', ring: '#94a3b8', order: 5 },
-    { id: 'Florin', name: 'Florin', metal: '92.5% / 50% Silver', color: '#f1f5f9', ring: '#94a3b8', order: 6 },
-    { id: 'Crown', name: 'Crown', metal: '92.5% Silver', color: '#f8fafc', ring: '#64748b', order: 7 },
-    { id: 'Half Sovereign', name: 'Half Sovereign', metal: '.917 Gold', color: '#f59e0b', ring: '#b45309', order: 8 },
-    { id: 'Sovereign', name: 'Sovereign', metal: '.917 Gold', color: '#f59e0b', ring: '#b45309', order: 9 }
+    { id: 'Threepence', name: 'Threepence', metal: 'Silver .925', color: '#f1f5f9', ring: '#94a3b8', order: 3 },
+    { id: 'Sixpence', name: 'Sixpence', metal: 'Silver .925', color: '#f1f5f9', ring: '#94a3b8', order: 4 },
+    { id: 'Shilling', name: 'Shilling', metal: 'Silver .925', color: '#f1f5f9', ring: '#94a3b8', order: 5 },
+    { id: 'Florin', name: 'Florin', metal: 'Silver .925', color: '#f1f5f9', ring: '#94a3b8', order: 6 },
+    { id: 'Crown', name: 'Crown', metal: 'Silver .925', color: '#f8fafc', ring: '#64748b', order: 7 },
+    { id: 'Half Sovereign', name: 'Half Sovereign', metal: 'Gold .917', color: '#f59e0b', ring: '#b45309', order: 8 },
+    { id: 'Sovereign', name: 'Sovereign', metal: 'Gold .917', color: '#f59e0b', ring: '#b45309', order: 9 }
   ]
 };
 
@@ -90,7 +90,14 @@ function buildStarterAuCatalogArray() {
       mintmark: item.mintmark || 'None', label: item.label, shortLabel: item.shortLabel || item.label,
       entryType: item.entryType || 'standard', isDistinctDesign: isSpecial,
       priceAud: item.defaultPriceAud || 2, uncPriceAud: Math.round((item.defaultPriceAud || 2) * 3),
-      mintage: item.mintage || '', composition: meta.metal || '', designer: '', howToSpot: item.howToSpot || '',
+      mintage: item.mintage || '',
+      composition: item.composition || (
+        (item.denomination === '50c' && Number(item.year) === 1966) ? 'Silver .800' :
+        item.denomination === '50c' ? 'Cupro-Nickel' :
+        new Set('Threepence,Sixpence,Shilling,Florin'.split(',')).has(item.denomination) ? (Number(item.year) <= 1945 ? 'Silver .925' : 'Silver .500') :
+        (meta.metal || '')
+      ),
+      designer: '', howToSpot: item.howToSpot || '',
       image: customPng || fallbackSvg, fallbackImage: fallbackSvg, updatedAt: new Date().toISOString()
     });
   };
