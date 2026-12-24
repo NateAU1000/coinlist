@@ -1434,7 +1434,15 @@ async function getLiveAuChecklist() {
   if (db.auChecklist) {
     const existing = await db.auChecklist.toArray();
     const existingMap = new Map(existing.map((e) => [e.key, e]));
-    if (typeof AU_CATALOG !== 'undefined') {
+    if (typeof AU_CATALOG !== 'undefined' && typeof AU_CATALOG_MAP !== 'undefined') {
+      const toDelete = [];
+      for (const cur of existing) {
+        if (!AU_CATALOG_MAP[cur.key] && !cur.isCustomScanned) {
+          toDelete.push(cur.key);
+        }
+      }
+      if (toDelete.length) await db.auChecklist.bulkDelete(toDelete);
+
       const toPut = [];
       for (const catEntry of AU_CATALOG) {
         const cur = existingMap.get(catEntry.key);
