@@ -1430,31 +1430,34 @@ async function runUnifiedRegradeAndReprice(uuid) {
 }
 async function getLiveAuChecklist() {
   if (db.auChecklist) {
-    const count = await db.auChecklist.count();
-    if (count === 0 && typeof AU_CATALOG !== 'undefined') {
-      await db.auChecklist.bulkPut(AU_CATALOG);
-    } else {
-      const all = await db.auChecklist.toArray();
-      for (const e of all) {
-        const y = parseInt(e.year, 10) || 0;
-        const fixedSys = (y > 0 && y < 1966) ? 'PreDecimal' : e.system;
-        const catEntry = typeof AU_CATALOG_MAP !== 'undefined' ? AU_CATALOG_MAP[e.key] : null;
-        const needsImgSync = catEntry && (!e.image || e.image.startsWith('data:image/svg+xml')) && !catEntry.image.startsWith('data:image/svg+xml');
-        if (fixedSys !== e.system || needsImgSync) {
-          await db.auChecklist.put({
-            ...e,
-            system: fixedSys,
-            image: needsImgSync ? catEntry.image : e.image,
-            fallbackImage: catEntry ? catEntry.fallbackImage : e.fallbackImage
-          });
+    const existing = await db.auChecklist.toArray();
+    const existingMap = new Map(existing.map((e) => [e.key, e]));
+    if (typeof AU_CATALOG !== 'undefined') {
+      const toPut = [];
+      for (const catEntry of AU_CATALOG) {
+        const cur = existingMap.get(catEntry.key);
+        if (!cur) {
+          toPut.push(catEntry);
+        } else {
+          const y = parseInt(cur.year, 10) || 0;
+          const fixedSys = (y > 0 && y < 1966) ? 'PreDecimal' : cur.system;
+          const needsImgSync = (!cur.image || cur.image.startsWith('data:image/svg+xml')) && !catEntry.image.startsWith('data:image/svg+xml');
+          if (fixedSys !== cur.system || needsImgSync) {
+            toPut.push({
+              ...cur,
+              system: fixedSys,
+              image: needsImgSync ? catEntry.image : cur.image,
+              fallbackImage: catEntry.fallbackImage
+            });
+          }
         }
       }
+      if (toPut.length) await db.auChecklist.bulkPut(toPut);
     }
     return await db.auChecklist.toArray();
   }
   return typeof AU_CATALOG !== 'undefined' ? AU_CATALOG : [];
 }
-
 function matchActiveOwnedForChecklist(activeItems, entries) {
   const byKey = {};
   for (const e of entries) byKey[e.key] = [];
@@ -1600,9 +1603,8 @@ async function renderChecklistView() {
       : el('span', { className: 'text-[10px] font-medium px-1.5 py-0.5 rounded bg-slate-100 text-slate-500', text: 'Needed' });
 
     return el('div', { className: 'bg-white rounded-2xl border border-slate-200/90 p-2.5 flex items-center gap-3 shadow-xs active:bg-slate-50 cursor-pointer', onclick: () => pushView({ screen: 'auNeeded', key: entry.key }) }, [
-      el('div', { className: 'relative w-12 h-12 shrink-0 ' + (isSpecial ? 'coin-well border border-slate-600' : 'bg-slate-100 border border-slate-200') + ' rounded-full overflow-hidden flex items-center justify-center' }, [
-        imgEl(entry.image, 'w-full h-full coin-circle'),
-        isSpecial ? el('span', { className: 'absolute bottom-0 right-0 w-4 h-4 rounded-full bg-blue-600 text-white text-[9px] flex items-center justify-center', text: '🔍' }) : null
+      el('div', { className: 'w-12 h-12 shrink-0 ' + (isSpecial ? 'coin-well border border-slate-600' : 'bg-slate-100 border border-slate-200') + ' rounded-full overflow-hidden flex items-center justify-center' }, [
+        imgEl(entry.image, 'w-full h-full coin-circle')
       ]),
       el('div', { className: 'min-w-0 flex-1' }, [
         el('div', { className: 'font-bold text-xs text-slate-900 truncate', text: entry.label }),
