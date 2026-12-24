@@ -60,6 +60,15 @@ async function callGemini({ prompt, images = [], jsonMode = true }) {
         throw rateErr;
       }
 
+      if (res.status === 503 || res.status === 500 || res.status === 502) {
+        lastError = new Error('Google AI servers temporarily busy (' + res.status + '). Trying backup model...');
+        if (attempt === 0) {
+          await sleepMs(2500);
+          continue;
+        }
+        break;
+      }
+
       lastError = new Error('Gemini API Error (' + res.status + '): ' + errText.slice(0, 140));
       if (res.status === 404) break;
       throw lastError;
