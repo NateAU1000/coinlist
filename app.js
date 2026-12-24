@@ -68,6 +68,8 @@ const APP_STATE = {
   auSearch: '',
   auSelectedDenoms: [],
   auSelectedYears: [],
+  auFilters: { denominations: [], decades: [], rarities: [] },
+  auFilterDrawerOpen: false,
 
   statsFilters: {
     status: 'unsold',
@@ -1502,6 +1504,23 @@ async function renderChecklistView() {
     : ['Halfpenny', 'Penny', 'Threepence', 'Sixpence', 'Shilling', 'Florin', 'Crown', 'Half Sovereign', 'Sovereign'];
   const allYearsForSystem = [...new Set(entries.map((e) => String(e.year)))].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
 
+  if (APP_STATE.auFilters.denominations.length) {
+    entries = entries.filter((e) => APP_STATE.auFilters.denominations.includes(e.denomination));
+  }
+  if (APP_STATE.auFilters.decades.length) {
+    entries = entries.filter((e) => {
+      const dec = Math.floor((parseInt(e.year, 10) || 0) / 10) * 10 + 's';
+      return APP_STATE.auFilters.decades.includes(dec);
+    });
+  }
+  if (APP_STATE.auFilters.rarities.length) {
+    entries = entries.filter((e) => {
+      const cost = Number(e.priceAud || e.defaultPriceAud || 2);
+      const bucket = e.entryType === 'error' ? 'Error' : cost >= 200 ? 'Key Date / Rare' : cost >= 20 ? 'Scarce' : 'Common';
+      return APP_STATE.auFilters.rarities.includes(bucket);
+    });
+  }
+
   if (APP_STATE.auGroupMode === 'denomination' && APP_STATE.auSelectedDenoms.length) {
     entries = entries.filter((e) => APP_STATE.auSelectedDenoms.includes(e.denomination));
   } else if (APP_STATE.auGroupMode === 'year' && APP_STATE.auSelectedYears.length) {
@@ -1635,8 +1654,44 @@ async function renderChecklistView() {
     ]),
     el('div', { className: 'flex items-center justify-between gap-1.5' }, [
       el('div', { className: 'flex gap-1' }, ['all', 'have', 'needed'].map((st) => el('button', { className: 'px-2.5 py-1 rounded-lg text-[11px] font-semibold border capitalize ' + (APP_STATE.auStatusFilter === st ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200'), text: st, onclick: () => { APP_STATE.auStatusFilter = st; renderApp(); } }))),
-      el('button', { className: 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-blue-600 shadow-xs active:bg-blue-50', text: '↻ Refresh Prices', onclick: refreshAuChecklistPricesAndNew })
+      el('div', { className: 'flex items-center gap-1.5' }, [
+        el('button', {
+          className: 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-slate-800 shadow-xs',
+          text: 'Filters' + ((APP_STATE.auFilters.denominations.length + APP_STATE.auFilters.decades.length + APP_STATE.auFilters.rarities.length) ? ' (' + (APP_STATE.auFilters.denominations.length + APP_STATE.auFilters.decades.length + APP_STATE.auFilters.rarities.length) + ')' : ''),
+          onclick: () => { APP_STATE.auFilterDrawerOpen = !APP_STATE.auFilterDrawerOpen; renderApp(); }
+        }),
+        el('button', { className: 'px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white border border-slate-200 text-blue-600 shadow-xs active:bg-blue-50', text: '↻ Refresh', onclick: refreshAuChecklistPricesAndNew })
+      ])
     ]),
+    APP_STATE.auFilterDrawerOpen
+      ? el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 shadow-md space-y-2.5' }, [
+          el('div', { className: 'flex items-center justify-between' }, [
+            el('span', { className: 'font-bold text-xs text-slate-900 uppercase tracking-wider', text: 'AU List Filters' }),
+            el('button', { className: 'text-xs font-semibold text-blue-600', text: 'Clear All', onclick: () => { APP_STATE.auFilters = { denominations: [], decades: [], rarities: [] }; renderApp(); } })
+          ]),
+          el('div', {}, [
+            el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Denomination' }),
+            el('div', { className: 'flex flex-wrap gap-1' }, denomOrder.map((d) => {
+              const on = APP_STATE.auFilters.denominations.includes(d);
+              return el('button', { className: 'px-2 py-1 rounded-lg text-[11px] font-semibold border ' + (on ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'), text: d, onclick: () => { const i = APP_STATE.auFilters.denominations.indexOf(d); if (i >= 0) APP_STATE.auFilters.denominations.splice(i, 1); else APP_STATE.auFilters.denominations.push(d); renderApp(); } });
+            }))
+          ]),
+          el('div', {}, [
+            el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Date / Decade' }),
+            el('div', { className: 'flex flex-wrap gap-1' }, (APP_STATE.auSystem === 'Decimal' ? ['1960s', '1970s', '1980s', '1990s', '2000s', '2010s', '2020s'] : ['1900s', '1910s', '1920s', '1930s', '1940s', '1950s', '1960s']).map((dec) => {
+              const on = APP_STATE.auFilters.decades.includes(dec);
+              return el('button', { className: 'px-2 py-1 rounded-lg text-[11px] font-semibold border ' + (on ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'), text: dec, onclick: () => { const i = APP_STATE.auFilters.decades.indexOf(dec); if (i >= 0) APP_STATE.auFilters.decades.splice(i, 1); else APP_STATE.auFilters.decades.push(dec); renderApp(); } });
+            }))
+          ]),
+          el('div', {}, [
+            el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Rarity & Type' }),
+            el('div', { className: 'flex flex-wrap gap-1' }, ['Common', 'Scarce', 'Key Date / Rare', 'Error'].map((rar) => {
+              const on = APP_STATE.auFilters.rarities.includes(rar);
+              return el('button', { className: 'px-2 py-1 rounded-lg text-[11px] font-semibold border ' + (on ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'), text: rar, onclick: () => { const i = APP_STATE.auFilters.rarities.indexOf(rar); if (i >= 0) APP_STATE.auFilters.rarities.splice(i, 1); else APP_STATE.auFilters.rarities.push(rar); renderApp(); } });
+            }))
+          ])
+        ])
+      : null,
     el('div', { className: 'grid grid-cols-2 gap-1.5' }, [
       el('select', { className: 'bg-white border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs font-medium text-slate-700 shadow-xs', onchange: (e) => { APP_STATE.auGroupMode = e.target.value; renderApp(); } }, [
         el('option', { value: 'denomination', selected: APP_STATE.auGroupMode === 'denomination', text: 'Group: By Denomination' }),
