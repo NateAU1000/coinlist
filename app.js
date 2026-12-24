@@ -37,6 +37,7 @@ const APP_STATE = {
   subjectType: 'coin',
   activeSlot: 'front',
   currentCapture: { front: '', back: '', extras: [] },
+  photoEditTargetUuid: '',
   batchQueue: [],
   noodleDenom: '50c',
   noodleResult: null,
@@ -425,21 +426,27 @@ async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideH
 }
 
 function renderAddScanView() {
-  const mode = APP_STATE.scanMode;
+  const isEditingItemPhotos = Boolean(APP_STATE.photoEditTargetUuid);
+  const mode = isEditingItemPhotos ? 'single' : APP_STATE.scanMode;
   const isCoin = APP_STATE.subjectType === 'coin';
-  const isNoodling = mode === 'noodling';
+  const isNoodling = !isEditingItemPhotos && mode === 'noodling';
 
-  const modeBar = el('div', { className: 'grid grid-cols-4 bg-white p-1 rounded-xl border border-slate-200 shadow-sm' },
-    [{ id: 'single', label: 'Single' }, { id: 'batch', label: 'Batch' }, { id: 'noodling', label: 'Noodling' }, { id: 'research', label: 'Research' }].map((m) =>
-      el('button', {
-        className: 'py-1.5 rounded-lg text-xs font-semibold transition ' + (mode === m.id ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600'),
-        text: m.label,
-        onclick: () => { APP_STATE.scanMode = m.id; APP_STATE.noodleResult = null; APP_STATE.researchResult = null; renderApp(); }
-      })
-    )
-  );
+  const topBanner = isEditingItemPhotos
+    ? el('div', { className: 'bg-white px-3 py-2 rounded-xl border border-slate-200 shadow-sm flex items-center justify-between' }, [
+        el('span', { className: 'text-xs font-bold text-slate-900', text: '📸 Edit Item Photos (Existing Loaded)' }),
+        el('span', { className: 'text-[11px] font-semibold text-blue-600', text: 'Tap Save Photos when done' })
+      ])
+    : el('div', { className: 'grid grid-cols-4 bg-white p-1 rounded-xl border border-slate-200 shadow-sm' },
+        [{ id: 'single', label: 'Single' }, { id: 'batch', label: 'Batch' }, { id: 'noodling', label: 'Noodling' }, { id: 'research', label: 'Research' }].map((m) =>
+          el('button', {
+            className: 'py-1.5 rounded-lg text-xs font-semibold transition ' + (mode === m.id ? 'bg-slate-900 text-white shadow-sm' : 'text-slate-600'),
+            text: m.label,
+            onclick: () => { APP_STATE.scanMode = m.id; APP_STATE.noodleResult = null; APP_STATE.researchResult = null; renderApp(); }
+          })
+        )
+      );
 
-  const root = el('div', { className: 'space-y-3 pb-4' }, [modeBar]);
+  const root = el('div', { className: 'space-y-3 pb-4' }, [topBanner]);
 
   if (isNoodling) {
     root.appendChild(
@@ -456,10 +463,13 @@ function renderAddScanView() {
     );
   }
   const focusRing = el('div', { id: 'focus-ring', className: 'hidden absolute w-11 h-11 rounded-full border-2 border-amber-400 pointer-events-none' });
+  const centerCross = el('div', { className: 'relative w-10 h-10 flex items-center justify-center pointer-events-none' }, [
+    el('span', { className: 'absolute w-full h-[1px] bg-white/55' }),
+    el('span', { className: 'absolute h-full w-[1px] bg-white/55' })
+  ]);
   const guideBox = isCoin || isNoodling
-    ? el('div', { className: 'w-56 h-56 rounded-full border-2 border-amber-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] flex items-center justify-center' }, [el('span', { className: 'text-white/40 text-lg font-light', text: '+' })])
-    : el('div', { className: 'w-[84%] h-[62%] rounded-xl border-2 border-amber-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] flex items-center justify-center' }, [el('span', { className: 'text-white/40 text-lg font-light', text: '+' })]);
-
+    ? el('div', { className: 'w-56 h-56 rounded-full border-2 border-amber-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] flex items-center justify-center' }, [centerCross])
+    : el('div', { className: 'w-[84%] h-[62%] rounded-xl border-2 border-amber-400/80 shadow-[0_0_0_9999px_rgba(15,23,42,0.38)] flex items-center justify-center' }, [centerCross]);
   const zoomBadge = el('span', {
     id: 'zoom-badge',
     className: (APP_STATE.zoomLevel > 1.05 ? '' : 'hidden ') + 'bg-black/60 backdrop-blur-sm rounded-full px-2.5 py-1 border border-white/15 text-amber-300 font-mono text-[11px] font-bold',
@@ -657,9 +667,9 @@ function renderAddScanView() {
     : el('div');
   const shutterBtn = el('button', { className: 'mx-auto w-16 h-16 rounded-full bg-amber-100 border-4 border-amber-500 shadow-md flex items-center justify-center active:scale-90 transition', onclick: captureCurrentFrame }, [el('span', { className: 'w-11 h-11 rounded-full bg-white border border-amber-300' })]);
   const queuedCount = APP_STATE.batchQueue.length + (APP_STATE.currentCapture.front || APP_STATE.currentCapture.back ? 1 : 0);
-  const actionLabel = mode === 'single' ? '✨ AI Identify' : mode === 'batch' ? '✨ Batch AI (' + queuedCount + ')' : mode === 'research' ? '✨ Evaluate Coin' : '⚡ Quick Check';
-  const actionHandler = mode === 'single' ? runSingleAiIdentifyAndOpen : mode === 'batch' ? processBatchQueueWithAI : mode === 'research' ? () => runResearchEvaluation('') : captureCurrentFrame;
-  const rightDeck = el('button', { className: 'flex flex-col items-center justify-center py-2.5 px-2 rounded-2xl bg-slate-900 text-white text-xs font-bold active:scale-95 transition shadow-sm', text: actionLabel, onclick: actionHandler });
+  const actionLabel = isEditingItemPhotos ? '💾 Save Photos' : mode === 'single' ? '✨ AI Identify' : mode === 'batch' ? '✨ Batch AI (' + queuedCount + ')' : mode === 'research' ? '✨ Evaluate Coin' : '⚡ Quick Check';
+  const actionHandler = isEditingItemPhotos ? saveEditedItemPhotosAndReturn : mode === 'single' ? runSingleAiIdentifyAndOpen : mode === 'batch' ? processBatchQueueWithAI : mode === 'research' ? () => runResearchEvaluation('') : captureCurrentFrame;
+  const rightDeck = el('button', { className: 'flex flex-col items-center justify-center py-2.5 px-2 rounded-2xl ' + (isEditingItemPhotos ? 'bg-emerald-600' : 'bg-slate-900') + ' text-white text-xs font-bold active:scale-95 transition shadow-sm', text: actionLabel, onclick: actionHandler });
   const nativeCam = el('input', {
     id: 'native-cam-input', type: 'file', accept: 'image/*', capture: 'environment', className: 'hidden',
     onchange: async (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; const raw = await fileToDataUrl(f); e.target.value = ''; await handleCapturedRawImage(raw); }
@@ -821,14 +831,14 @@ function buildCollectionItemRowNode(item, showPhotos) {
     return el(
       'div',
       {
-        className: 'bg-white rounded-xl border border-slate-200/90 px-3 py-2.5 flex items-center gap-2 shadow-xs active:bg-slate-50 cursor-pointer',
+        className: 'bg-white rounded-xl border border-slate-200/90 px-2.5 py-2.5 flex items-center gap-1.5 shadow-xs active:bg-slate-50 cursor-pointer',
         onclick: () => pushView({ screen: 'itemDetail', uuid: item.uuid })
       },
       [
-        el('span', { className: 'font-semibold text-xs text-slate-900 truncate flex-1 min-w-0', text: item.title }),
-        el('div', { className: 'w-[54px] shrink-0 flex justify-center' }, [gradeBadge]),
-        el('div', { className: 'w-[86px] shrink-0 flex justify-start overflow-hidden' }, [metalPill]),
-        el('div', { className: 'w-[58px] shrink-0 flex items-center justify-end gap-0.5' }, [
+        el('span', { className: 'font-semibold text-xs text-slate-900 truncate flex-1 min-w-0 pr-1', text: item.title }),
+        el('div', { className: 'w-[48px] shrink-0 flex justify-end' }, [gradeBadge]),
+        el('div', { className: 'w-[58px] shrink-0 flex justify-start overflow-hidden' }, [metalPill]),
+        el('div', { className: 'w-[56px] shrink-0 flex items-center justify-end gap-0.5' }, [
           el('span', { className: 'font-bold text-xs text-slate-900', text: item.isUnprocessed ? '—' : formatMoney(item.valueAud) }),
           el('span', { className: 'text-slate-400 text-xs', text: '›' })
         ])
@@ -1133,7 +1143,6 @@ async function renderItemDetailView(uuid) {
   const root = el('div', { className: 'space-y-3 pb-6' });
 
   const makeSideBox = (sideKey, labelText, imgSrc) => {
-    const addInput = el('input', { type: 'file', accept: 'image/*', className: 'hidden', onchange: (e) => addSideOrExtraPhoto(item.uuid, sideKey, e) });
     const innerFrame = el(
       'div',
       {
@@ -1142,20 +1151,50 @@ async function renderItemDetailView(uuid) {
       [
         imgSrc
           ? el('img', { src: imgSrc, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-contain') })
-          : el('label', { className: 'text-xs text-amber-300 underline cursor-pointer', onclick: (e) => e.stopPropagation() }, ['+ Add ' + labelText, addInput])
+          : el('span', { className: 'text-xs text-amber-300 underline', text: '+ Add ' + labelText })
       ]
     );
+
+    const quickTools = imgSrc
+      ? el('div', { className: 'absolute top-1.5 right-1.5 flex items-center gap-1' }, [
+          el('button', {
+            className: 'text-[10px] font-bold bg-black/65 text-amber-300 px-1.5 h-6 rounded-full flex items-center justify-center active:scale-90',
+            text: '↻90°',
+            onclick: async (e) => {
+              e.stopPropagation();
+              const shape = isCoin ? 'coin' : 'rect';
+              const tier = isCoin ? 'coin' : 'banknote_or_set';
+              const rotated = await rotateImageDataUrl(imgSrc, 90, shape, tier);
+              await saveCollectionItem({ ...item, [sideKey === 'front' ? 'frontImage' : 'backImage']: rotated });
+              renderApp();
+            }
+          }),
+          el('button', {
+            className: 'text-[10px] font-bold bg-black/65 text-white px-1.5 h-6 rounded-full flex items-center justify-center active:scale-90',
+            text: '✂️',
+            onclick: async (e) => {
+              e.stopPropagation();
+              const shape = isCoin ? 'coin' : 'rect';
+              const tier = isCoin ? 'coin' : 'banknote_or_set';
+              const cropped = await openInteractiveCropper(imgSrc, shape, tier);
+              if (!cropped) return;
+              await saveCollectionItem({ ...item, [sideKey === 'front' ? 'frontImage' : 'backImage']: cropped });
+              renderApp();
+            }
+          })
+        ])
+      : null;
 
     return el(
       'div',
       {
         className: 'relative coin-well rounded-xl p-2.5 flex flex-col items-center justify-center cursor-pointer',
-        onclick: () => { if (imgSrc) openPhotoInspector(imgSrc, item.title + ' • ' + labelText); }
+        onclick: () => { if (imgSrc) openPhotoInspector(imgSrc, item.title + ' • ' + labelText); else openItemPhotoEditor(item.uuid, sideKey); }
       },
       [
         innerFrame,
         el('span', { className: 'absolute bottom-1.5 left-2 text-[10px] font-medium text-white/85 bg-black/55 px-1.5 py-0.5 rounded', text: labelText }),
-        imgSrc ? el('span', { className: 'absolute top-1.5 right-1.5 text-xs bg-black/55 text-white w-6 h-6 rounded-full flex items-center justify-center', text: '🔍' }) : null
+        quickTools
       ]
     );
   };
@@ -1180,11 +1219,13 @@ async function renderItemDetailView(uuid) {
     ]);
   });
 
-  const addExtraInput = el('input', { type: 'file', accept: 'image/*', className: 'hidden', onchange: (e) => addSideOrExtraPhoto(item.uuid, 'extra', e) });
   const addExtraBtn = el(
-    'label',
-    { className: 'shrink-0 w-14 h-14 rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-500 text-[10px] font-semibold cursor-pointer hover:border-blue-500' },
-    [el('span', { className: 'text-base leading-none', text: '+' }), el('span', { text: 'Photo' }), addExtraInput]
+    'button',
+    {
+      className: 'shrink-0 w-14 h-14 rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-500 text-[10px] font-semibold cursor-pointer hover:border-blue-500',
+      onclick: () => openItemPhotoEditor(item.uuid, '')
+    },
+    [el('span', { className: 'text-base leading-none', text: '+' }), el('span', { text: 'Photo' })]
   );
 
   root.appendChild(
@@ -1379,23 +1420,40 @@ async function renderItemDetailView(uuid) {
   return root;
 }
 
-async function addSideOrExtraPhoto(uuid, target, e) {
-  const file = e.target.files && e.target.files[0];
-  if (!file) return;
-  const raw = await fileToDataUrl(file);
-  e.target.value = '';
+async function openItemPhotoEditor(uuid, preferredSlot = '') {
   const item = await db.items.where('uuid').equals(uuid).first();
   if (!item) return;
-  const isCoin = item.category === 'coin' || item.category === 'trade_coin';
-  const shape = target === 'extra' ? 'rect' : isCoin ? 'coin' : 'rect';
-  const tier = isCoin ? 'coin' : 'banknote_or_set';
-  const cropped = await openInteractiveCropper(raw, shape, tier);
-  if (!cropped) return;
-  if (target === 'front') await saveCollectionItem({ ...item, frontImage: cropped, needsRegrade: true });
-  else if (target === 'back') await saveCollectionItem({ ...item, backImage: cropped, needsRegrade: true });
-  else await saveCollectionItem({ ...item, extraImages: [...(item.extraImages || []), cropped], needsRegrade: true });
-  showToast('Photo added');
-  renderApp();
+  const extras = [...(item.extraImages || [])];
+  const nextEmptySlot = preferredSlot || (
+    !item.frontImage ? 'front' :
+    !item.backImage ? 'back' :
+    'extra_' + Math.min(9, extras.length)
+  );
+  APP_STATE.photoEditTargetUuid = uuid;
+  APP_STATE.subjectType = (item.category === 'coin' || item.category === 'trade_coin') ? 'coin' : 'rect';
+  APP_STATE.currentCapture = { front: item.frontImage || '', back: item.backImage || '', extras };
+  APP_STATE.activeSlot = nextEmptySlot;
+  pushView({ screen: 'editItemPhotos', uuid });
+}
+
+async function saveEditedItemPhotosAndReturn() {
+  const uuid = APP_STATE.photoEditTargetUuid;
+  const item = await db.items.where('uuid').equals(uuid).first();
+  if (item) {
+    const cap = APP_STATE.currentCapture;
+    await saveCollectionItem({
+      ...item,
+      frontImage: cap.front || '',
+      backImage: cap.back || '',
+      extraImages: (cap.extras || []).filter(Boolean),
+      needsRegrade: true
+    });
+    showToast('Photos saved to ' + item.title);
+  }
+  APP_STATE.photoEditTargetUuid = '';
+  APP_STATE.currentCapture = { front: '', back: '', extras: [] };
+  APP_STATE.activeSlot = 'front';
+  popView();
 }
 
 async function runUnifiedRegradeAndReprice(uuid) {
@@ -1452,13 +1510,14 @@ async function getLiveAuChecklist() {
           const y = parseInt(cur.year, 10) || 0;
           const fixedSys = (y > 0 && y < 1966) ? 'PreDecimal' : cur.system;
           const needsImgSync = (!cur.image || cur.image.startsWith('data:image/svg+xml')) && !catEntry.image.startsWith('data:image/svg+xml');
-          const needsTypeSync = cur.entryType !== catEntry.entryType || cur.label !== catEntry.label;
+          const needsTypeSync = cur.entryType !== catEntry.entryType || cur.label !== catEntry.label || cur.composition !== catEntry.composition;
           if (fixedSys !== cur.system || needsImgSync || needsTypeSync) {
             toPut.push({
               ...cur,
               system: fixedSys,
               label: catEntry.label,
               shortLabel: catEntry.shortLabel,
+              composition: catEntry.composition,
               entryType: catEntry.entryType,
               isDistinctDesign: catEntry.isDistinctDesign,
               image: needsImgSync ? catEntry.image : cur.image,
@@ -1589,7 +1648,7 @@ async function renderChecklistView() {
           }
         }, [
           makeDenomCoinImg(d, 'w-8 h-8 rounded-full coin-circle object-cover'),
-          el('span', { className: 'text-[10px] font-bold whitespace-nowrap', text: d })
+          el('span', { className: 'text-[10px] font-bold whitespace-nowrap', text: ({ Halfpenny: '½d', Penny: '1d', Threepence: '3d', Sixpence: '6d', Shilling: '1s', Florin: '2s', Crown: '5s', 'Half Sovereign': '£½', Sovereign: '£1' }[d] || d) })
         ]);
       })
     : allYearsForSystem.map((yr) => {
@@ -2096,7 +2155,9 @@ async function renderApp() {
   if (!container) return;
 
   const topView = APP_STATE.navStack[APP_STATE.navStack.length - 1];
+  if (!topView || topView.screen !== 'editItemPhotos') APP_STATE.photoEditTargetUuid = '';
   if (topView) {
+    if (topView.screen === 'editItemPhotos') { container.replaceChildren(renderAddScanView()); await startLiveCamera(); return; }
     if (topView.screen === 'itemDetail') { container.replaceChildren(await renderItemDetailView(topView.uuid)); return; }
     if (topView.screen === 'auNeeded') { container.replaceChildren(await renderAuNeededDetailView(topView.key)); return; }
     if (topView.screen === 'auStock') { container.replaceChildren(await renderAuStockView(topView.key)); return; }
