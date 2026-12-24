@@ -40,8 +40,8 @@ function getStandardCoinAssetPath(denomination, year) {
   if (d === 'shilling') return y <= 1936 ? './images/std-shilling-early.png' : './images/std-shilling-late.png';
   if (d === 'florin') return y <= 1936 ? './images/std-florin-early.png' : './images/std-florin-late.png';
   if (d === 'crown') return './images/std-crown.png';
-  if (d === 'sovereign') return './images/std-soverign.png';
-  if (d === 'half sovereign') return './images/std-halfdoverign.png';
+  if (d === 'sovereign') return './images/std-sovereign.png';
+  if (d === 'half sovereign') return './images/std-halfsovereign.png';
   return '';
 }
 
