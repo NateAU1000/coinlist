@@ -315,7 +315,14 @@ async function handleCapturedRawImage(rawDataUrl) {
   }
   renderApp();
 }
-
+function setSelectedSlotImage(val) {
+  if (APP_STATE.activeSlot === 'front') APP_STATE.currentCapture.front = val;
+  else if (APP_STATE.activeSlot === 'back') APP_STATE.currentCapture.back = val;
+  else if (APP_STATE.activeSlot.startsWith('extra_')) {
+    const idx = Number(APP_STATE.activeSlot.split('_')[1]);
+    if (!isNaN(idx)) APP_STATE.currentCapture.extras[idx] = val;
+  }
+}
 function getSelectedSlotImage() {
   if (APP_STATE.activeSlot === 'front') return APP_STATE.currentCapture.front;
   if (APP_STATE.activeSlot === 'back') return APP_STATE.currentCapture.back;
@@ -557,8 +564,9 @@ function renderAddScanView() {
         el('div', { className: 'flex items-center justify-between mb-1.5 px-0.5' }, [
           el('span', { className: 'text-[11px] font-semibold text-slate-600', text: 'Slots (Obverse, Reverse & 10 Extras)' }),
           el('div', { className: 'flex items-center gap-2.5' }, [
-            getSelectedSlotImage() ? el('button', { className: 'text-[11px] font-semibold text-blue-600', text: '✂️ Crop / Rotate', onclick: editActiveSlotCrop }) : null,
-            hasAnyPhoto ? el('button', { className: 'text-[11px] font-semibold text-rose-600', text: '✕ Clear', onclick: () => { APP_STATE.currentCapture = { front: '', back: '', extras: [] }; APP_STATE.activeSlot = 'front'; renderApp(); } }) : null
+        getSelectedSlotImage() ? el('button', { className: 'text-[11px] font-semibold text-blue-600', text: '✂️ Crop', onclick: editActiveSlotCrop }) : null,
+        getSelectedSlotImage() ? el('button', { className: 'text-[11px] font-semibold text-rose-600', text: '🗑️ Slot', onclick: () => { setSelectedSlotImage(''); renderApp(); } }) : null,
+        hasAnyPhoto ? el('button', { className: 'text-[11px] font-semibold text-slate-500', text: 'Clear All', onclick: () => { APP_STATE.currentCapture = { front: '', back: '', extras: [] }; APP_STATE.activeSlot = 'front'; renderApp(); } }) : null
           ])
         ]),
         slotStrip
@@ -1203,14 +1211,41 @@ async function renderItemDetailView(uuid) {
     const isPinned = p.src === activeThumb;
     const isRoundThumb = isCoin && (p.key === 'front' || p.key === 'back');
     return el('div', { className: 'shrink-0 flex flex-col items-center gap-1' }, [
-      el(
-        'div',
-        {
-          className: 'w-14 h-14 coin-well ' + (isRoundThumb ? 'rounded-full' : 'rounded-xl') + ' overflow-hidden border-2 ' + (isPinned ? 'border-amber-400' : 'border-slate-600') + ' cursor-pointer',
-          onclick: () => openPhotoInspector(p.src, item.title + ' • ' + p.label)
-        },
-        [el('img', { src: p.src, className: 'w-full h-full ' + (isRoundThumb ? 'coin-circle' : 'object-cover') })]
-      ),
+      el('div', { className: 'relative' }, [
+        el(
+          'div',
+          {
+            className: 'w-14 h-14 coin-well ' + (isRoundThumb ? 'rounded-full' : 'rounded-xl') + ' overflow-hidden border-2 ' + (isPinned ? 'border-amber-400' : 'border-slate-600') + ' cursor-pointer',
+            onclick: () => openPhotoInspector(p.src, item.title + ' • ' + p.label)
+          },
+          [el('img', { src: p.src, className: 'w-full h-full ' + (isRoundThumb ? 'coin-circle' : 'object-cover') })]
+        ),
+        el('button', {
+          className: 'absolute -top-1 -right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow-sm active:scale-90',
+          text: '✕',
+          ariaLabel: 'Delete ' + p.label,
+          onclick: async (e) => {
+            e.stopPropagation();
+            if (!window.confirm('Delete ' + p.label + ' photo?')) return;
+            const nextFront = p.key === 'front' ? '' : item.frontImage;
+            const nextBack = p.key === 'back' ? '' : item.backImage;
+            const nextExtras = typeof p.key === 'number'
+              ? (item.extraImages || []).filter((_, idx) => idx !== p.key)
+              : (item.extraImages || []);
+            const nextOverride = item.listThumbnailOverride === p.key ? '' : item.listThumbnailOverride;
+            await saveCollectionItem({
+              ...item,
+              frontImage: nextFront,
+              backImage: nextBack,
+              extraImages: nextExtras,
+              listThumbnailOverride: nextOverride,
+              needsRegrade: true
+            });
+            showToast('Deleted ' + p.label);
+            renderApp();
+          }
+        })
+      ]),
       el('button', {
         className: 'text-[9px] font-semibold px-1.5 py-0.5 rounded ' + (isPinned ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'),
         text: isPinned ? '✓ List Photo' : 'Use in List',
