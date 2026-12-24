@@ -235,9 +235,45 @@ function buildStarterAuCatalogArray() {
     { denomination: 'Threepence', year: 1942, mintmark: 'Denver (D)', label: '1942 (D) Denver Mint Threepence', entryType: 'mintmark', defaultPriceAud: 8 },
     { denomination: 'Sixpence', year: 1942, mintmark: 'Denver (D)', label: '1942 (D) Denver Mint Sixpence', entryType: 'mintmark', defaultPriceAud: 10 },
     { denomination: 'Crown', year: 1937, mintmark: 'Melbourne', label: '1937 George VI Coronation Crown', shortLabel: '1937 Crown', entryType: 'standard', defaultPriceAud: 65 },
-    { denomination: 'Crown', year: 1938, mintmark: 'Melbourne', label: '1938 Key Date Crown', shortLabel: '1938 Key Crown', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: 260 },
-    { denomination: 'Sovereign', year: 1911, mintmark: 'Sydney (S)', label: '1911-S George V Gold Sovereign', shortLabel: '1911-S Sovereign', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: 1150 }
+    { denomination: 'Crown', year: 1938, mintmark: 'Melbourne', label: '1938 Key Date Crown', shortLabel: '1938 Key Crown', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: 260 }
   ];
+
+  // Post-Federation (1901+) Australian Gold Half Sovereigns & Sovereigns (Sydney S, Melbourne M, Perth P)
+  const hsMints = [
+    { y: 1901, m: 'Sydney (S)', p: 650 }, { y: 1901, m: 'Melbourne (M)', p: 650 }, { y: 1901, m: 'Perth (P)', p: 720 },
+    { y: 1902, m: 'Sydney (S)', p: 620 }, { y: 1903, m: 'Sydney (S)', p: 640 }, { y: 1904, m: 'Perth (P)', p: 680 },
+    { y: 1906, m: 'Sydney (S)', p: 620 }, { y: 1906, m: 'Melbourne (M)', p: 620 }, { y: 1907, m: 'Melbourne (M)', p: 620 },
+    { y: 1908, m: 'Sydney (S)', p: 620 }, { y: 1908, m: 'Melbourne (M)', p: 620 }, { y: 1908, m: 'Perth (P)', p: 680 },
+    { y: 1909, m: 'Melbourne (M)', p: 620 }, { y: 1909, m: 'Perth (P)', p: 680 }, { y: 1910, m: 'Sydney (S)', p: 620 },
+    { y: 1911, m: 'Sydney (S)', p: 600 }, { y: 1911, m: 'Perth (P)', p: 640 }, { y: 1912, m: 'Sydney (S)', p: 600 },
+    { y: 1914, m: 'Sydney (S)', p: 600 }, { y: 1915, m: 'Sydney (S)', p: 600 }, { y: 1915, m: 'Melbourne (M)', p: 600 },
+    { y: 1915, m: 'Perth (P)', p: 650 }, { y: 1916, m: 'Sydney (S)', p: 620 }, { y: 1918, m: 'Perth (P)', p: 780 }
+  ];
+  for (const hs of hsMints) {
+    const code = hs.m.match(/\(([SMP])\)/)[1];
+    preExtra.push({
+      denomination: 'Half Sovereign', year: hs.y, mintmark: hs.m,
+      label: hs.y + '-' + code + ' Australian Gold Half Sovereign', shortLabel: hs.y + '-' + code + ' Half Sov',
+      entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: hs.p
+    });
+  }
+
+  for (let y = 1901; y <= 1931; y++) {
+    const mints = [];
+    if (y <= 1926) mints.push('Sydney (S)');
+    if (y <= 1931 && ![1927, 1928].includes(y)) mints.push('Melbourne (M)');
+    if (y <= 1931) mints.push('Perth (P)');
+    for (const m of mints) {
+      const code = m.match(/\(([SMP])\)/)[1];
+      const isKey = (y === 1920 && code === 'S') || (y === 1929 && code === 'M') || (y === 1930 && code === 'M') || (y === 1930 && code === 'P') || (y === 1931 && code === 'P');
+      preExtra.push({
+        denomination: 'Sovereign', year: y, mintmark: m,
+        label: y + '-' + code + ' Australian Gold Sovereign', shortLabel: y + '-' + code + ' Sovereign',
+        entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: isKey ? 2800 : 1150
+      });
+    }
+  }
+
   for (const p of preExtra) {
     add({
       key: 'AU_PRE_' + p.denomination.toUpperCase().replace(/\s+/g, '') + '_' + p.year + '_' + p.mintmark.toUpperCase().replace(/[^A-Z0-9]/g, ''),
