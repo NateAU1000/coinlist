@@ -1508,24 +1508,32 @@ async function renderChecklistView() {
     if (APP_STATE.auSort === 'value_desc') return (bOwned.length ? Number(bOwned[0].valueAud || 0) : 0) - (aOwned.length ? Number(aOwned[0].valueAud || 0) : 0);
     return APP_STATE.auGroupMode === 'year' ? denomOrder.indexOf(a.denomination) - denomOrder.indexOf(b.denomination) : (parseInt(a.year, 10) || 0) - (parseInt(b.year, 10) || 0);
   });
+  
+  const makeDenomCoinImg = (denom, cls) => {
+    const meta = (AU_DENOMINATIONS[APP_STATE.auSystem] && AU_DENOMINATIONS[APP_STATE.auSystem].find((m) => m.id === denom)) || { color: '#cbd5e1', ring: '#94a3b8' };
+    const fallback = buildCoinSvg({ denom, label: '', sub: '', color: meta.color, ring: meta.ring });
+    const stdPath = typeof getStandardCoinAssetPath === 'function' ? getStandardCoinAssetPath(denom, 1980) : '';
+    const img = el('img', { src: stdPath || fallback, className: cls });
+    if (stdPath) img.onerror = () => { img.src = fallback; };
+    return img;
+  };
 
   const groups = [];
   if (APP_STATE.auGroupMode === 'denomination') {
     for (const d of denomOrder) {
       const groupItems = entries.filter((e) => e.denomination === d);
       if (!groupItems.length) continue;
-      const meta = (AU_DENOMINATIONS[APP_STATE.auSystem] && AU_DENOMINATIONS[APP_STATE.auSystem].find((m) => m.id === d)) || { name: d, color: '#cbd5e1', ring: '#94a3b8' };
+      const meta = (AU_DENOMINATIONS[APP_STATE.auSystem] && AU_DENOMINATIONS[APP_STATE.auSystem].find((m) => m.id === d)) || { name: d };
       const allForDenom = allCatalog.filter((e) => e.system === APP_STATE.auSystem && e.denomination === d);
       const ownedCount = allForDenom.filter((e) => (ownedByKey[e.key] && ownedByKey[e.key].length) > 0).length;
-      const headerSvg = buildCoinSvg({ denom: d, label: 'STD', sub: 'Standard', color: meta.color, ring: meta.ring });
-      groups.push({ headerTitle: meta.name, headerSub: ownedCount + ' / ' + allForDenom.length + ' Owned (' + Math.round((ownedCount / Math.max(1, allForDenom.length)) * 100) + '%)', headerSvg, items: sortEntries(groupItems) });
+      groups.push({ headerTitle: meta.name, headerSub: ownedCount + ' / ' + allForDenom.length + ' Owned (' + Math.round((ownedCount / Math.max(1, allForDenom.length)) * 100) + '%)', headerDenom: d, items: sortEntries(groupItems) });
     }
   } else {
     const years = [...new Set(entries.map((e) => e.year))].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
     for (const y of years) {
       const groupItems = entries.filter((e) => e.year === y);
       const ownedCount = groupItems.filter((e) => (ownedByKey[e.key] && ownedByKey[e.key].length) > 0).length;
-      groups.push({ headerTitle: y + ' ' + (APP_STATE.auSystem === 'PreDecimal' ? 'Pre-Decimal' : 'Decimal'), headerSub: ownedCount + ' / ' + groupItems.length + ' Owned', headerSvg: '', items: sortEntries(groupItems) });
+      groups.push({ headerTitle: y + ' ' + (APP_STATE.auSystem === 'PreDecimal' ? 'Pre-Decimal' : 'Decimal'), headerSub: ownedCount + ' / ' + groupItems.length + ' Owned', headerDenom: '', items: sortEntries(groupItems) });
     }
   }
 
@@ -1544,7 +1552,7 @@ async function renderChecklistView() {
             renderApp();
           }
         }, [
-          el('img', { src: buildCoinSvg({ denom: d, label: '', sub: '', color: meta.color, ring: meta.ring }), className: 'w-8 h-8 rounded-full' }),
+          makeDenomCoinImg(d, 'w-8 h-8 rounded-full coin-circle object-cover'),
           el('span', { className: 'text-[10px] font-bold whitespace-nowrap', text: d })
         ]);
       })
