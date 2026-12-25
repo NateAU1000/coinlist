@@ -58,11 +58,13 @@ const APP_STATE = {
     metals: [],
     denominations: [],
     rarities: [],
+    tags: [],
     batchId: ''
   },
   colFilterDrawerOpen: false,
 
   auSystem: 'Decimal',
+  auShowPhotos: true,
   auGroupMode: 'denomination',
   auStatusFilter: 'all',
   auSort: 'default',
@@ -71,12 +73,15 @@ const APP_STATE = {
   auSelectedYears: [],
   auFilters: { denominations: [], decades: [], rarities: [] },
   auFilterDrawerOpen: false,
+  auAddMissingOpen: false,
 
+  statsMode: 'coins',
   statsFilters: {
     status: 'unsold',
     countries: [],
     metals: [],
-    categories: []
+    categories: [],
+    faceValueOnly: false
   },
   topLimit: 20,
   topTabMetric: 'total'
@@ -159,8 +164,41 @@ async function updateHeaderStatus() {
     const labelMap = { initial_install: 'Off', off: 'Off', minimal: 'Minimal', partial: 'Partial', full: 'Full' };
     syncPill.textContent = 'iCloud: ' + (labelMap[state.mode] || 'Off');
   }
+  const settingsBtn = document.getElementById('settings-btn');
+  if (settingsBtn && typeof getActiveApiRoutingState === 'function') {
+    const { isPaidDefault } = await getActiveApiRoutingState();
+    settingsBtn.className = isPaidDefault
+      ? 'p-1.5 rounded-full text-emerald-600 hover:bg-emerald-50 active:scale-95 transition'
+      : 'p-1.5 rounded-full text-blue-600 hover:bg-blue-50 active:scale-95 transition';
+    settingsBtn.title = isPaidDefault ? 'Settings (Paid API Active)' : 'Settings (Free API Active)';
+  }
 }
 
+function updateScrollTopFab() {
+  let fab = document.getElementById('scroll-top-fab');
+  const isListTab = APP_STATE.navStack.length === 0 && (APP_STATE.topTab === 'collection' || APP_STATE.topTab === 'checklist');
+  if (!isListTab || window.scrollY < 280) {
+    if (fab) fab.classList.add('hidden');
+    return;
+  }
+  if (!fab) {
+    fab = el('button', {
+      id: 'scroll-top-fab',
+      ariaLabel: 'Scroll to top',
+      className: 'fixed right-4 z-30 w-10 h-10 rounded-xl bg-slate-200/95 border border-slate-300 text-blue-600 shadow-md flex items-center justify-center active:scale-90 transition',
+      style: 'bottom: calc(env(safe-area-inset-bottom) + 74px);',
+      onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' })
+    }, [
+      el('span', {
+        svgMarkup: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>'
+      })
+    ]);
+    document.body.appendChild(fab);
+  }
+  fab.classList.remove('hidden');
+}
+
+window.addEventListener('scroll', updateScrollTopFab, { passive: true });
 window.addEventListener('online', updateHeaderStatus);
 window.addEventListener('offline', updateHeaderStatus);
 
@@ -348,13 +386,14 @@ async function editActiveSlotCrop() {
   }
   renderApp();
 }
-async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideHints = '') {
+async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideHints = '', forcePaid = false) {
   const ai = await aiIdentifyItem({
     frontImage: capture.front,
     backImage: capture.back,
     extraImages: capture.extras,
     subjectType,
-    overrideHints
+    overrideHints,
+    forcePaid
   });
 
   const shape = ai.category === 'coin' || ai.category === 'trade_coin' ? 'coin' : 'rect';
@@ -403,6 +442,10 @@ async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideH
     title: ai.title || 'Unidentified Item',
     category: ai.category || (shape === 'coin' ? 'coin' : 'banknote'),
     isCommemorative: Boolean(ai.isCommemorative),
+    isProof: Boolean(ai.isProof),
+    isCarded: ai.category === 'carded',
+    isSetItem: ai.category === 'set',
+    faceValueAud: Number(ai.faceValueAud) || 0,
     country: ai.country || 'Australia',
     denomination: ai.denomination || '',
     year: String(ai.year || ''),
@@ -667,7 +710,7 @@ function renderAddScanView() {
   }
 
   const galleryInput = el('input', {
-    type: 'file', accept: 'image/*', className: 'hidden',
+    type: 'file', accept: 'image/jpeg,image/png,image/webp,image/heic,image/heif', className: 'hidden',
     onchange: async (e) => { const f = e.target.files && e.target.files[0]; if (!f) return; const raw = await fileToDataUrl(f); e.target.value = ''; await handleCapturedRawImage(raw); }
   });
   const leftDeck = !isNoodling
@@ -744,6 +787,7 @@ async function processBatchQueueWithAI() {
   if (!APP_STATE.batchQueue.length) return showToast('No items in batch queue yet.');
   const batchId = 'batch_' + Date.now();
   const queue = [...APP_STATE.batchQueue];
+  const forcePaid = queue.length > 20;
   APP_STATE.batchQueue = [];
   let processed = 0;
   let queuedOffline = 0;
@@ -752,7 +796,7 @@ async function processBatchQueueWithAI() {
     if (i > 0) await sleepMs(1500);
     try {
       showToast('Batch AI processing ' + (i + 1) + ' of ' + queue.length + '...', 12000);
-      const itemData = await buildItemFromAiScan(queue[i].capture, queue[i].subjectType, batchId);
+      const itemData = await buildItemFromAiScan(queue[i].capture, queue[i].subjectType, batchId, '', forcePaid);
       await saveCollectionItem(itemData);
       processed++;
     } catch (_) {
@@ -760,7 +804,7 @@ async function processBatchQueueWithAI() {
       queuedOffline++;
     }
   }
-  APP_STATE.colFilters = { status: 'unsold', countries: [], categories: [], metals: [], denominations: [], rarities: [], batchId };
+  APP_STATE.colFilters = { status: 'unsold', countries: [], categories: [], metals: [], denominations: [], rarities: [], tags: [], batchId };
   showToast(queuedOffline ? 'Processed ' + processed + ' • ' + queuedOffline + ' saved to To Be Processed' : 'Added ' + processed + ' item(s) to Collection!');
   navigateTop('collection');
 }
@@ -795,15 +839,36 @@ function applyCollectionQuery(items, filters, search, sort) {
   if (filters.status === 'unsold') list = list.filter((i) => !i.isSold);
   else if (filters.status === 'sold') list = list.filter((i) => Boolean(i.isSold));
   if (filters.countries && filters.countries.length) list = list.filter((i) => filters.countries.includes(i.country));
-  if (filters.categories && filters.categories.length) list = list.filter((i) => filters.categories.includes(i.category));
-  if (filters.metals && filters.metals.length) list = list.filter((i) => filters.metals.some((m) => (i.metal || '').toLowerCase().includes(m.toLowerCase())));
+  if (filters.categories && filters.categories.length) {
+    list = list.filter((i) => filters.categories.some((c) => {
+      if (c === 'proof') return Boolean(i.isProof);
+      if (c === 'carded') return i.category === 'carded' || Boolean(i.isCarded);
+      if (c === 'set') return i.category === 'set' || Boolean(i.isSetItem);
+      return i.category === c;
+    }));
+  }
+  if (filters.metals && filters.metals.length) {
+    list = list.filter((i) => filters.metals.some((m) => {
+      const low = (i.metal || '').toLowerCase();
+      if (m === 'Other') return !low.includes('gold') && !low.includes('silver');
+      return low.includes(m.toLowerCase());
+    }));
+  }
   if (filters.denominations && filters.denominations.length) list = list.filter((i) => filters.denominations.includes(i.denomination));
-  if (filters.rarities && filters.rarities.length) list = list.filter((i) => filters.rarities.includes(i.rarity));
+  if (filters.rarities && filters.rarities.length) {
+    list = list.filter((i) => filters.rarities.some((r) => {
+      if (r === 'Error') return (i.confirmedErrors && i.confirmedErrors.length > 0) || i.rarity === 'Key Date';
+      return i.rarity === r;
+    }));
+  }
+  if (filters.tags && filters.tags.length) {
+    list = list.filter((i) => filters.tags.some((t) => (i.tags || []).some((itTag) => itTag.toLowerCase() === t.toLowerCase())));
+  }
 
   if (search && search.trim()) {
     const q = search.trim().toLowerCase();
     list = list.filter((i) =>
-      [i.title, i.country, i.denomination, i.year, i.mintmark, i.metal, i.specialDetails, i.storageLocation].filter(Boolean).some((f) => String(f).toLowerCase().includes(q))
+      [i.title, i.country, i.denomination, i.year, i.mintmark, i.metal, i.specialDetails, i.storageLocation, ...(i.tags || [])].filter(Boolean).some((f) => String(f).toLowerCase().includes(q))
     );
   }
 
@@ -903,6 +968,7 @@ async function renderCollectionView() {
     APP_STATE.colFilters.metals.length +
     APP_STATE.colFilters.denominations.length +
     APP_STATE.colFilters.rarities.length +
+    (APP_STATE.colFilters.tags || []).length +
     (APP_STATE.colFilters.batchId ? 1 : 0);
 
   const root = el('div', { className: 'space-y-2.5 pb-4' });
@@ -990,7 +1056,7 @@ async function renderCollectionView() {
       el('button', {
         className: 'px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-semibold text-slate-800',
         text: 'Filters' + (activeFilterCount ? ' (' + activeFilterCount + ')' : ''),
-        onclick: () => { _pendingColFilters = JSON.parse(JSON.stringify(APP_STATE.colFilters)); APP_STATE.colFilterDrawerOpen = true; renderApp(); }
+        onclick: () => { APP_STATE.colFilterDrawerOpen = !APP_STATE.colFilterDrawerOpen; renderApp(); }
       }),
       activeFilterCount ? el('button', { className: 'text-xs font-semibold text-blue-600 px-1', text: 'Clear', onclick: clearColFilters }) : null
     ])
@@ -1005,26 +1071,34 @@ async function renderCollectionView() {
   }
 
   if (APP_STATE.colFilterDrawerOpen) {
-    const pf = _pendingColFilters || JSON.parse(JSON.stringify(APP_STATE.colFilters));
+    const cf = APP_STATE.colFilters;
     const uniqueCountries = [...new Set(allItems.filter((i) => !i.isUnprocessed).map((i) => i.country).filter(Boolean))];
     const uniqueDenoms = [...new Set(allItems.filter((i) => !i.isUnprocessed).map((i) => i.denomination).filter(Boolean))];
-    const categories = [{ id: 'coin', label: 'Coins' }, { id: 'banknote', label: 'Banknotes' }, { id: 'set', label: 'Sets' }, { id: 'pnc', label: 'PNCs' }, { id: 'trade_coin', label: 'Trade Coins' }];
-    const metals = ['Gold', 'Silver', 'Bronze', 'Cupro-Nickel', 'Aluminium-Bronze', 'Polymer'];
-    const rarities = ['Common', 'Scarce', 'Rare', 'Key Date'];
+    const categories = [
+      { id: 'coin', label: 'Coins' },
+      { id: 'carded', label: 'Carded' },
+      { id: 'set', label: 'Sets' },
+      { id: 'proof', label: 'Proof' },
+      { id: 'trade_coin', label: 'Trade Coins' },
+      { id: 'pnc', label: 'PNCs' },
+      { id: 'banknote', label: 'Banknotes' }
+    ];
+    const metals = ['Gold', 'Silver', 'Other'];
+    const rarities = ['Common', 'Scarce', 'Rare', 'Error'];
+    const customTags = [...new Set(allItems.flatMap((i) => i.tags || []).filter((t) => !new Set('Proof,Carded,Set'.split(',')).has(t)))];
 
     const makeToggle = (group, val, label) => {
-      const isOn = group === 'status' ? pf.status === val : (pf[group] || []).includes(val);
+      const isOn = group === 'status' ? cf.status === val : (cf[group] || []).includes(val);
       return el('button', {
         className: 'px-2.5 py-1 rounded-lg text-xs font-medium border transition ' + (isOn ? 'bg-slate-900 text-white border-slate-900' : 'bg-slate-50 text-slate-700 border-slate-200'),
         text: label,
         onclick: () => {
-          if (!_pendingColFilters) _pendingColFilters = JSON.parse(JSON.stringify(APP_STATE.colFilters));
-          if (group === 'status') _pendingColFilters.status = val;
+          if (group === 'status') cf.status = val;
           else {
-            const arr = _pendingColFilters[group] || [];
+            const arr = cf[group] || [];
             const idx = arr.indexOf(val);
             if (idx >= 0) arr.splice(idx, 1); else arr.push(val);
-            _pendingColFilters[group] = arr;
+            cf[group] = arr;
           }
           renderApp();
         }
@@ -1032,24 +1106,26 @@ async function renderCollectionView() {
     };
 
     const drawerChildren = [
-      el('div', { className: 'flex items-center justify-between' }, [
-        el('span', { className: 'font-bold text-xs text-slate-900 uppercase tracking-wider', text: 'Filter Options' }),
-        el('button', { className: 'text-xs text-slate-400', text: 'Close', onclick: () => { APP_STATE.colFilterDrawerOpen = false; renderApp(); } })
+      el('div', { className: 'grid grid-cols-3 items-center' }, [
+        el('span', { className: 'font-bold text-xs text-slate-900 uppercase tracking-wider text-left', text: 'FILTERS' }),
+        el('button', { className: 'text-xs font-semibold text-blue-600 text-center', text: 'Clear All', onclick: clearColFilters }),
+        el('button', { className: 'text-xs font-bold text-rose-600 text-right', text: 'Close ✕', onclick: () => { APP_STATE.colFilterDrawerOpen = false; renderApp(); } })
       ]),
-      el('div', {}, [el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Collection Status' }), el('div', { className: 'flex flex-wrap gap-1.5' }, [makeToggle('status', 'unsold', 'Unsold (Default)'), makeToggle('status', 'sold', 'Sold Only'), makeToggle('status', 'all', 'All (Unsold + Sold)')])]),
+      el('div', {}, [el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Collection Status' }), el('div', { className: 'grid grid-cols-3 gap-1.5' }, [makeToggle('status', 'unsold', 'Unsold'), makeToggle('status', 'sold', 'Sold Only'), makeToggle('status', 'all', 'All')])]),
       el('div', {}, [el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Category' }), el('div', { className: 'flex flex-wrap gap-1.5' }, categories.map((c) => makeToggle('categories', c.id, c.label)))]),
       el('div', {}, [el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Metal / Bullion' }), el('div', { className: 'flex flex-wrap gap-1.5' }, metals.map((m) => makeToggle('metals', m, m)))])
     ];
     if (uniqueCountries.length) drawerChildren.push(el('div', {}, [el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Country' }), el('div', { className: 'flex flex-wrap gap-1.5' }, uniqueCountries.map((c) => makeToggle('countries', c, c)))]));
     if (uniqueDenoms.length) drawerChildren.push(el('div', {}, [el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Denomination' }), el('div', { className: 'flex flex-wrap gap-1.5' }, uniqueDenoms.map((d) => makeToggle('denominations', d, d)))]));
     drawerChildren.push(
-      el('div', {}, [el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Rarity' }), el('div', { className: 'flex flex-wrap gap-1.5' }, rarities.map((r) => makeToggle('rarities', r, r)))]),
-      el('div', { className: 'grid grid-cols-2 gap-2 pt-1 border-t border-slate-100' }, [
-        el('button', { className: 'py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700', text: 'Clear Filters', onclick: clearColFilters }),
-        el('button', { className: 'py-2 rounded-xl bg-slate-900 text-white text-xs font-bold', text: 'Apply Filters', onclick: () => { if (_pendingColFilters) APP_STATE.colFilters = _pendingColFilters; APP_STATE.colFilterDrawerOpen = false; renderApp(); } })
-      ])
+      el('div', {}, [el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Rarity' }), el('div', { className: 'flex flex-wrap gap-1.5' }, rarities.map((r) => makeToggle('rarities', r, r)))])
     );
-    root.appendChild(el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-md space-y-3' }, drawerChildren));
+    if (customTags.length) {
+      drawerChildren.push(
+        el('div', {}, [el('div', { className: 'text-[11px] font-semibold text-slate-500 mb-1', text: 'Custom Tags' }), el('div', { className: 'flex flex-wrap gap-1.5' }, customTags.map((t) => makeToggle('tags', t, t)))])
+      );
+    }
+    root.appendChild(el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-md space-y-2.5' }, drawerChildren));
   }
 
   root.appendChild(
@@ -1070,9 +1146,8 @@ async function renderCollectionView() {
 }
 
 function clearColFilters() {
-  APP_STATE.colFilters = { status: 'unsold', countries: [], categories: [], metals: [], denominations: [], rarities: [], batchId: '' };
+  APP_STATE.colFilters = { status: 'unsold', countries: [], categories: [], metals: [], denominations: [], rarities: [], tags: [], batchId: '' };
   _pendingColFilters = null;
-  APP_STATE.colFilterDrawerOpen = false;
   renderApp();
 }
 
@@ -1103,6 +1178,7 @@ async function renderUnprocessedQueueView() {
 async function processUnprocessedQueueWithAI() {
   const queue = (await db.items.toArray()).filter((i) => i.isUnprocessed);
   if (!queue.length) return showToast('No unprocessed items remaining.');
+  const forcePaid = queue.length > 20;
   let done = 0;
 
   for (let i = 0; i < queue.length; i++) {
@@ -1114,7 +1190,8 @@ async function processUnprocessedQueueWithAI() {
         { front: item.frontImage, back: item.backImage, extras: item.extraImages || [] },
         item.category === 'coin' || item.category === 'trade_coin' ? 'coin' : 'rect',
         item.batchId || '',
-        item.specialDetails || ''
+        item.specialDetails || '',
+        forcePaid
       );
       await saveCollectionItem({
         ...item,
@@ -1309,7 +1386,11 @@ async function renderItemDetailView(uuid) {
             titleHeading,
             el('div', { className: 'flex items-center gap-1.5 mt-1 flex-wrap' }, [
               el('span', { className: 'text-xs text-slate-500', text: item.country + ' • ' + item.year }),
-              item.metal ? el('span', { className: 'text-[10px] font-semibold px-2 py-0.5 rounded border ' + getMetalBadgeClass(item.metal), text: item.metal }) : null
+              item.metal ? el('span', { className: 'text-[10px] font-semibold px-2 py-0.5 rounded border ' + getMetalBadgeClass(item.metal), text: item.metal }) : null,
+              item.isProof ? el('span', { className: 'text-[10px] font-semibold px-2 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200', text: 'Proof' }) : null,
+              (item.category === 'carded' || item.isCarded) ? el('span', { className: 'text-[10px] font-semibold px-2 py-0.5 rounded bg-sky-50 text-sky-700 border border-sky-200', text: 'Carded' }) : null,
+              (item.category === 'set' || item.isSetItem) ? el('span', { className: 'text-[10px] font-semibold px-2 py-0.5 rounded bg-indigo-50 text-indigo-700 border border-indigo-200', text: 'Set' }) : null,
+              ...(item.tags || []).map((t) => el('span', { className: 'text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-100 text-slate-700 border border-slate-200', text: t }))
             ])
           ]),
           el('span', { className: 'text-xs font-extrabold px-2.5 py-1 rounded-lg border shrink-0 whitespace-nowrap ' + getGradeBadgeClass(item.grade), text: item.grade || 'Ungraded' })
@@ -1398,6 +1479,44 @@ async function renderItemDetailView(uuid) {
             if (!name) return;
             await saveCollectionItem({ ...item, confirmedErrors: [...(item.confirmedErrors || []), { id: 'manual_' + Date.now(), name, description: 'Owner-confirmed variety' }], needsRegrade: true });
             showToast('Added variety: ' + name);
+            renderApp();
+          }
+        })
+      ])
+    ])
+  );
+
+  const tagInput = el('input', { type: 'text', placeholder: 'Add custom tag (e.g. RAM, Perth Mint)...', className: 'flex-1 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-blue-500' });
+  const quickFlags = [
+    { key: 'Proof', active: Boolean(item.isProof), toggle: () => ({ isProof: !item.isProof, needsRegrade: true }) },
+    { key: 'Carded', active: item.category === 'carded' || Boolean(item.isCarded), toggle: () => { const next = !(item.category === 'carded' || item.isCarded); return { isCarded: next, category: next ? 'carded' : 'coin', isSetItem: next ? false : item.isSetItem, needsRegrade: true }; } },
+    { key: 'Set', active: item.category === 'set' || Boolean(item.isSetItem), toggle: () => { const next = !(item.category === 'set' || item.isSetItem); return { isSetItem: next, category: next ? 'set' : 'coin', isCarded: next ? false : item.isCarded, needsRegrade: true }; } }
+  ];
+
+  root.appendChild(
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-sm space-y-2' }, [
+      el('div', { className: 'text-xs font-bold text-slate-900', text: 'Strike, Packaging & Tags' }),
+      el('div', { className: 'flex flex-wrap gap-1.5' }, [
+        ...quickFlags.map((f) => el('button', {
+          className: 'px-2.5 py-1 rounded-lg text-xs font-semibold border transition ' + (f.active ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 text-slate-700 border-slate-200'),
+          text: (f.active ? '✓ ' : '+ ') + f.key,
+          onclick: async () => { await saveCollectionItem({ ...item, ...f.toggle() }); renderApp(); }
+        })),
+        ...(item.tags || []).map((t) => el('button', {
+          className: 'px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 text-slate-800 border border-slate-200',
+          text: t + ' ✕',
+          onclick: async () => { await saveCollectionItem({ ...item, tags: (item.tags || []).filter((x) => x !== t) }); renderApp(); }
+        }))
+      ]),
+      el('div', { className: 'flex gap-1.5 pt-1' }, [
+        tagInput,
+        el('button', {
+          className: 'px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-bold',
+          text: '+ Tag',
+          onclick: async () => {
+            const val = tagInput.value.trim();
+            if (!val) return;
+            await saveCollectionItem({ ...item, tags: [...new Set([...(item.tags || []), val])] });
             renderApp();
           }
         })
@@ -1501,20 +1620,22 @@ async function runUnifiedRegradeAndReprice(uuid) {
     await saveCollectionItem({
       ...item,
       title: doRegrade ? (res.title || item.title) : item.title,
+      category: doRegrade ? (res.category || item.category) : item.category,
+      isProof: doRegrade && typeof res.isProof === 'boolean' ? res.isProof : item.isProof,
+      faceValueAud: Number(res.faceValueAud) || 0,
       country: doRegrade ? (res.country || item.country) : item.country,
       denomination: doRegrade ? (res.denomination || item.denomination) : item.denomination,
-      year: doRegrade ? String(res.year || item.year) : item.year,
+      year: doRegrade ? (res.year || item.year) : item.year,
       metal: doRegrade ? (res.metal || item.metal) : item.metal,
-      fineWeightOz: doRegrade ? (Number(res.fineWeightOz) || item.fineWeightOz) : item.fineWeightOz,
+      fineWeightOz: doRegrade && res.fineWeightOz !== undefined ? Number(res.fineWeightOz) : item.fineWeightOz,
       grade: doRegrade ? (res.grade || item.grade) : item.grade,
-      mintage: res.mintage || item.mintage,
-      rarity: res.rarity || item.rarity,
+      mintage: doRegrade ? (res.mintage || item.mintage) : item.mintage,
+      rarity: doRegrade ? (res.rarity || item.rarity) : item.rarity,
       goldBullionAud: Number(res.goldBullionAud) || 0,
       silverBullionAud: Number(res.silverBullionAud) || 0,
       bullionAud: Number(res.bullionAud) || 0,
       valueAud: Number(res.valueAud) || item.valueAud,
-      notes: res.notes || item.notes,
-      isUnprocessed: false,
+      notes: doRegrade ? (res.notes || item.notes) : item.notes,
       needsRegrade: false
     });
     showToast('Updated: ' + formatMoney(res.valueAud));
@@ -1569,19 +1690,31 @@ async function getLiveAuChecklist() {
 }
 function matchActiveOwnedForChecklist(activeItems, entries) {
   const byKey = {};
-  for (const e of entries) byKey[e.key] = [];
+  const activeByUuid = new Map(activeItems.filter((i) => !i.isSold && !i.isUnprocessed).map((i) => [i.uuid, i]));
+  for (const e of entries) {
+    byKey[e.key] = [];
+    if (e.linkedItemUuid && activeByUuid.has(e.linkedItemUuid)) {
+      byKey[e.key].push(activeByUuid.get(e.linkedItemUuid));
+    } else if (e.manualHave) {
+      byKey[e.key].push({ uuid: '', title: e.label, grade: 'Manual', valueAud: 0, isManualOnly: true, frontImage: e.image });
+    }
+  }
   for (const it of activeItems) {
     if (it.isSold || it.isUnprocessed) continue;
-    if (it.checklistKey && byKey[it.checklistKey]) { byKey[it.checklistKey].push(it); continue; }
-    if ((it.country || '').toLowerCase() === 'australia') {
+    if (it.checklistKey && byKey[it.checklistKey] && !byKey[it.checklistKey].some((x) => x.uuid === it.uuid)) {
+      byKey[it.checklistKey].push(it);
+      continue;
+    }
+    if ((it.country || '').toLowerCase() === 'australia' && !it.isProof && it.category !== 'carded' && it.category !== 'set') {
       const match = entries.find(
         (e) =>
+          (e.system === 'Decimal' || e.system === 'PreDecimal') &&
           e.denomination.toLowerCase() === (it.denomination || '').toLowerCase() &&
           String(e.year) === String(it.year) &&
           !e.isDistinctDesign &&
           (e.mintmark === 'None' || !it.mintmark || e.mintmark.toLowerCase().includes(it.mintmark.toLowerCase()))
       );
-      if (match) byKey[match.key].push(it);
+      if (match && !byKey[match.key].some((x) => x.uuid === it.uuid)) byKey[match.key].push(it);
     }
   }
   for (const k of Object.keys(byKey)) byKey[k].sort((a, b) => (b.gradeRank || 0) - (a.gradeRank || 0));
