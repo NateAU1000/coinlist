@@ -50,7 +50,7 @@
         <span id="sync-pill" onclick="openSettingsModal()" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 cursor-pointer">
           iCloud: Off
         </span>
-        <button onclick="openSettingsModal()" aria-label="Settings" class="p-1.5 rounded-full text-blue-600 hover:bg-blue-50 active:scale-95 transition">
+        <button id="settings-btn" onclick="openSettingsModal()" aria-label="Settings" class="p-1.5 rounded-full text-blue-600 hover:bg-blue-50 active:scale-95 transition">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" />
             <circle cx="12" cy="12" r="3" />
@@ -96,11 +96,11 @@
         proto + ['unpkg', 'com'].join('.') + '/dexie@3.2.4/dist/dexie.min.js',
         proto + ['unpkg', 'com'].join('.') + '/jszip@3.10.1/dist/jszip.min.js',
         proto + ['unpkg', 'com'].join('.') + '/papaparse@5.4.1/papaparse.min.js',
-        './db.js?v=15',
-        './cropper.js?v=15',
-        './ai.js?v=15',
-        './au-catalog.js?v=15',
-        './app.js?v=15'
+        './db.js?v=16',
+        './cropper.js?v=16',
+        './ai.js?v=16',
+        './au-catalog.js?v=16',
+        './app.js?v=16'
       ];
       function loadNext(idx) {
         if (idx >= scripts.length) {
