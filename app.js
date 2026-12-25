@@ -196,18 +196,19 @@ function updateScrollTopFab() {
     fab = el('button', {
       id: 'scroll-top-fab',
       ariaLabel: 'Scroll to top',
-      className: 'fixed right-4 z-30 w-10 h-10 rounded-xl bg-slate-200/95 border border-slate-300 text-blue-600 shadow-md flex items-center justify-center active:scale-90 transition',
+      className: 'fixed left-4 z-30 w-10 h-10 rounded-xl bg-slate-200/95 border border-slate-300 text-blue-600 shadow-md flex items-center justify-center active:scale-90 transition',
       style: 'bottom: calc(env(safe-area-inset-bottom) + 74px);',
       onclick: () => window.scrollTo({ top: 0, behavior: 'smooth' })
-    }, [
+    }, Array.of(
       el('span', {
         svgMarkup: '<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7"/></svg>'
       })
-    ]);
+    ));
     document.body.appendChild(fab);
   }
   fab.classList.remove('hidden');
 }
+
 
 window.addEventListener('scroll', updateScrollTopFab, { passive: true });
 window.addEventListener('online', updateHeaderStatus);
@@ -1748,9 +1749,9 @@ async function renderChecklistView() {
   const denomOrder = APP_STATE.auSystem === 'Decimal'
     ? '1c,2c,5c,10c,20c,50c,$1,$2'.split(',')
     : APP_STATE.auSystem === 'Uncirculated'
-    ? 'Set,$5,$2,$1,50c,20c'.split(',')
+    ? 'Set,20c,50c,$1,$2,$5'.split(',')
     : APP_STATE.auSystem === 'Proof'
-    ? 'Set,$25,$20,$10,$5,$2,$1,50c'.split(',')
+    ? 'Set,50c,$1,$2,$5,$10,$20,$25'.split(',')
     : 'Halfpenny,Penny,Threepence,Sixpence,Shilling,Florin,Crown,Half Sovereign,Sovereign'.split(',');
   const allYearsForSystem = [...new Set(entries.map((e) => String(e.year)))].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
 
@@ -2335,21 +2336,21 @@ async function renderStatsView() {
     renderApp();
   };
 
-  const pillCls = (on) => 'px-2.5 py-1 rounded-full text-xs font-semibold border transition ' + (on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200');
+  const pillCls = (on) => 'px-2.5 py-1 rounded-full text-xs font-semibold border shrink-0 transition ' + (on ? 'bg-slate-900 text-white border-slate-900' : 'bg-white text-slate-700 border-slate-200');
   const filterRow = isNotes
     ? Array.of(
-        el('button', { className: 'px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white shadow-2xs', text: 'Coins', onclick: () => { APP_STATE.statsMode = 'coins'; APP_STATE.topTabMetric = 'total'; clearStatsFilters(); } }),
+        el('button', { className: 'px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white shadow-2xs shrink-0', text: 'Coins', onclick: () => { APP_STATE.statsMode = 'coins'; APP_STATE.topTabMetric = 'total'; clearStatsFilters(); } }),
         el('button', { className: pillCls(sf.countries.includes('Australia')), text: 'Australian', onclick: () => toggleCountry('Australia') }),
         el('button', { className: pillCls(sf.countries.includes('International')), text: 'International', onclick: () => toggleCountry('International') }),
         el('button', { className: pillCls(sf.faceValueOnly), text: 'Face Value', onclick: () => { sf.faceValueOnly = !sf.faceValueOnly; renderApp(); } }),
-        el('button', { className: 'text-xs font-semibold text-blue-600 px-1', text: 'Clear', onclick: clearStatsFilters })
+        el('button', { className: 'ml-auto shrink-0 text-xs font-semibold text-blue-600 px-1', text: 'Clear', onclick: clearStatsFilters })
       )
     : Array.of(
-        el('button', { className: 'px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white shadow-2xs', text: 'Banknotes', onclick: () => { APP_STATE.statsMode = 'banknotes'; APP_STATE.topTabMetric = 'total'; clearStatsFilters(); } }),
+        el('button', { className: 'px-2.5 py-1 rounded-full text-xs font-bold bg-indigo-600 text-white shadow-2xs shrink-0', text: 'Banknotes', onclick: () => { APP_STATE.statsMode = 'banknotes'; APP_STATE.topTabMetric = 'total'; clearStatsFilters(); } }),
         el('button', { className: pillCls(sf.countries.includes('Australia')), text: 'Australia', onclick: () => toggleCountry('Australia') }),
         el('button', { className: pillCls(sf.metals.includes('Gold')), text: 'Gold', onclick: () => toggleMetal('Gold') }),
         el('button', { className: pillCls(sf.metals.includes('Silver')), text: 'Silver', onclick: () => toggleMetal('Silver') }),
-        el('button', { className: 'text-xs font-semibold text-blue-600 px-1', text: 'Clear', onclick: clearStatsFilters })
+        el('button', { className: 'ml-auto shrink-0 text-xs font-semibold text-blue-600 px-1', text: 'Clear', onclick: clearStatsFilters })
       );
 
   const metricTabs = isNotes
