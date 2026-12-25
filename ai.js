@@ -6,78 +6,137 @@ function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function callGemini({ prompt, images = [], jsonMode = true }) {
-  const apiKey = await getSetting('geminiApiKey', '');
-  if (!apiKey) {
-    throw new Error('Missing Google AI API key. Tap the blue gear icon (top right) to add your free key.');
-  }
+function getPacificCycleInfo() {
+  const now = new Date();
+  const ptNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
+  const shifted = new Date(ptNow.getTime() - 60000);
+  const y = shifted.getFullYear();
+  const m = String(shifted.getMonth() + 1).padStart(2, '0');
+  const d = String(shifted.getDate()).padStart(2, '0');
+  const cycleKey = y + '-' + m + '-' + d;
 
-  const parts = [{ text: prompt }];
-  for (const dataUrl of images) {
-    if (!dataUrl) continue;
-    const [meta, b64] = dataUrl.split(',');
-    const mimeMatch = meta.match(/:(.*?);/);
-    const mimeType = mimeMatch ? mimeMatch[1] : 'image/jpeg';
-    parts.push({ inline_data: { mime_type: mimeType, data: b64 } });
-  }
+  const nextPt = new Date(ptNow.getTime());
+  nextPt.setHours(0, 1, 0, 0);
+  if (ptNow >= nextPt) nextPt.setDate(nextPt.getDate() + 1);
+  const nextResetIso = new Date(now.getTime() + (nextPt.getTime() - ptNow.getTime())).toISOString();
+  const calMonthKey = now.getFullYear() + '-' + String(now.getMonth() + 1).padStart(2, '0');
+  return { cycleKey, nextResetIso, calMonthKey };
+}
 
+async function recordTokenUsage(tier, usageMeta) {
+  if (!usageMeta) return;
+  const inTok = Number(usageMeta.promptTokenCount) || 0;
+  const outTok = (Number(usageMeta.candidatesTokenCount) || 0) + (Number(usageMeta.thoughtsTokenCount) || 0);
+  const totTok = Number(usageMeta.totalTokenCount) || (inTok + outTok);
+  if (!totTok) return;
+
+  const { cycleKey, calMonthKey } = getPacificCycleInfo();
+  const def = { dayKey: cycleKey, monthKey: calMonthKey, freeDay: 0, freeMonth: 0, freeAll: 0, paidDay: 0, paidMonth: 0, paidAll: 0, paidCostAud: 0 };
+  const stats = await getSetting('tokenTelemetry', def);
+
+  if (stats.dayKey !== cycleKey) { stats.dayKey = cycleKey; stats.freeDay = 0; stats.paidDay = 0; }
+  if (stats.monthKey !== calMonthKey) { stats.monthKey = calMonthKey; stats.freeMonth = 0; stats.paidMonth = 0; }
+
+  if (tier === 'paid') {
+    stats.paidDay += totTok;
+    stats.paidMonth += totTok;
+    stats.paidAll += totTok;
+    const usdCost = (inTok / 1000000) * 0.30 + (outTok / 1000000) * 2.50;
+    stats.paidCostAud = Number(((stats.paidCostAud || 0) + usdCost * 1.54).toFixed(4));
+  } else {
+    stats.freeDay += totTok;
+    stats.freeMonth += totTok;
+    stats.freeAll += totTok;
+  }
+  await setSetting('tokenTelemetry', stats);
+}
+
+async function getActiveApiRoutingState() {
+  let freeKey = await getSetting('geminiFreeApiKey', '');
+  const paidKey = await getSetting('geminiPaidApiKey', '');
+  const legacyKey = await getSetting('geminiApiKey', '');
+  if (!freeKey && !paidKey && legacyKey) {
+    freeKey = legacyKey;
+    await setSetting('geminiFreeApiKey', legacyKey);
+  }
+  const fallbackUntil = await getSetting('paidFallbackActiveUntil', '');
+  const stickyPaidActive = Boolean(fallbackUntil && new Date().toISOString() < fallbackUntil);
+  if (fallbackUntil && !stickyPaidActive) await setSetting('paidFallbackActiveUntil', '');
+  const isPaidDefault = Boolean(paidKey && (!freeKey || stickyPaidActive));
+  return { freeKey, paidKey, stickyPaidActive, isPaidDefault };
+}
+
+async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
   const host = ['generativelanguage', 'googleapis', 'com'].join('.');
   let lastError = null;
-
   for (let i = 0; i < GEMINI_MODELS.length; i++) {
     const model = GEMINI_MODELS[i];
-    const endpoint = 'https://' + host + '/v1beta/models/' +
-      model + ':generateContent?key=' + encodeURIComponent(apiKey);
-
+    const endpoint = 'https://' + host + '/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
     for (let attempt = 0; attempt < 2; attempt++) {
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts }],
-          generationConfig: {
-            temperature: 0.2,
-            ...(jsonMode ? { responseMimeType: 'application/json' } : {})
-          }
+          generationConfig: { temperature: 0.2, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) }
         })
       });
-
       if (res.ok) {
         const json = await res.json();
+        await recordTokenUsage(tier, json.usageMetadata);
         const text = (json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0] && json.candidates[0].content.parts[0].text) || '';
         return jsonMode ? JSON.parse(text) : text;
       }
-
       const errText = await res.text();
       if (res.status === 429) {
         const isDailyQuota = /per_day|daily|quota exceeded/i.test(errText) && !/per_minute/i.test(errText);
-        if (!isDailyQuota && attempt === 0) {
-          await sleepMs(4500);
-          continue;
-        }
-        const rateErr = new Error('RATE_LIMIT_429: Google AI free quota reached. Saved to To Be Processed queue.');
+        if (!isDailyQuota && attempt === 0) { await sleepMs(4500); continue; }
+        const rateErr = new Error('RATE_LIMIT_429: Google AI quota reached.');
         rateErr.isRateLimit = true;
         throw rateErr;
       }
-
       if (res.status === 503 || res.status === 500 || res.status === 502) {
-        lastError = new Error('Google AI servers temporarily busy (' + res.status + '). Trying backup model...');
-        if (attempt === 0) {
-          await sleepMs(2500);
-          continue;
-        }
+        lastError = new Error('Google AI servers temporarily busy (' + res.status + ').');
+        if (attempt === 0) { await sleepMs(2500); continue; }
         break;
       }
-
       lastError = new Error('Gemini API Error (' + res.status + '): ' + errText.slice(0, 140));
       if (res.status === 404) break;
       throw lastError;
     }
   }
-
   throw lastError;
 }
-async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subjectType = 'coin', overrideHints = '' }) {
+
+async function callGemini({ prompt, images = [], jsonMode = true, forcePaid = false }) {
+  const { freeKey, paidKey, isPaidDefault } = await getActiveApiRoutingState();
+  if (!freeKey && !paidKey) {
+    throw new Error('Missing Google AI API key. Tap the Settings gear (top right) to add your key.');
+  }
+  const parts = [{ text: prompt }];
+  for (const dataUrl of images) {
+    if (!dataUrl) continue;
+    const [meta, b64] = dataUrl.split(',');
+    const mimeMatch = meta.match(/:(.*?);/);
+    parts.push({ inline_data: { mime_type: mimeMatch ? mimeMatch[1] : 'image/jpeg', data: b64 } });
+  }
+  if (paidKey && (forcePaid || isPaidDefault)) {
+    return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
+  }
+  try {
+    return await executeGeminiWithKey(freeKey, 'free', parts, jsonMode);
+  } catch (err) {
+    if (err.isRateLimit && paidKey) {
+      const { nextResetIso } = getPacificCycleInfo();
+      await setSetting('paidFallbackActiveUntil', nextResetIso);
+      if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+      return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
+    }
+    throw err;
+  }
+}
+
+async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subjectType = 'coin', overrideHints = '', forcePaid = false }) {
   const sideCount = [frontImage, backImage].filter(Boolean).length;
   const sideNote = sideCount === 1
     ? 'SINGLE-SIDE photo (infer full coin/note identity from the visible side, and set mintmarkVerified=false if the mintmark normally appears on the unphotographed side)'
@@ -100,13 +159,20 @@ async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subject
     '- Never return 0 unless the motif is already standing straight upright at 12 o clock.',
     '- Banknotes must be rotated horizontal, level, and right-way-up.',
     '- Sets/boxes/certificates are only fine-leveled so edges sit square without flipping vertical boxes sideways.',
+    'STRIKE, PACKAGING & BANKNOTE FACE VALUE RULES:',
+    '- Use category "set" ONLY when 2 or more coins are housed together in the same case, folder, album, or card (e.g. RAM Mint Set or Proof Set).',
+    '- Use category "carded" when a SINGLE coin is sealed in commercial mint or dealer packaging (blister card, presentation box, capsule with COA, or pouch).',
+    '- Set "isProof": true whenever the coin or set is a Proof strike (mirror fields, frosted relief, PR/PF grade, or labeled Proof).',
+    '- For banknotes: set "faceValueAud" to the AUD face value of any Australian decimal banknote ($1 to $100) or the live AUD exchange-rate value of any current redeemable international banknote (0 if obsolete/demonetized or not a banknote).',
     'CURRENCY RULES — ALL monetary figures MUST be in AUSTRALIAN DOLLARS (AUD), NOT USD:',
     '- Convert live gold and silver spot prices into AUD per troy ounce (using current USD/AUD ~ 1.52+ so 1 oz gold is ~$4,100–$4,600+ AUD and 0.1106 oz gold 1 Ducat melt is ~$480–$530+ AUD, never USD).',
     'Return JSON with this exact schema:',
     '{',
     '  "title": "Full descriptive name e.g. 1934-35 Australia Florin or 1915 Austrian 4 Ducat",',
-    '  "category": "coin | banknote | set | pnc | trade_coin",',
+    '  "category": "coin | banknote | set | carded | pnc | trade_coin",',
     '  "isCommemorative": true,',
+    '  "isProof": false,',
+    '  "faceValueAud": 0.0,',
     '  "country": "Australia or country name",',
     '  "denomination": "e.g. 50c, $1, Penny, Florin, Sovereign, 4 Ducat",',
     '  "year": "YYYY or range",',
@@ -129,7 +195,7 @@ async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subject
     '  "silverBullionAud": 0.0,',
     '  "bullionAud": 0.0,',
     '  "valueAud": 0.0,',
-    '  "checklistKey": "If Australian circulated coin, exact key e.g. AU_DEC_50C_1966_ROUND else empty string",',
+    '  "checklistKey": "If Australian circulated/UNC/Proof catalog item, exact key e.g. AU_DEC_50C_1966_ROUND else empty string",',
     '  "subItems": [',
     '    { "title": "Individual coin inside set if category is set", "denomination": "", "year": "", "checklistKey": "" }',
     '  ],',
@@ -147,7 +213,7 @@ async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subject
   ].join('\n');
 
   const images = [frontImage, backImage, ...extraImages.slice(0, 4)].filter(Boolean);
-  return await callGemini({ prompt, images, jsonMode: true });
+  return await callGemini({ prompt, images, jsonMode: true, forcePaid });
 }
 async function aiRegradeAndRepriceItem(item, { regradeAllowed = true } = {}) {
   const images = regradeAllowed
@@ -162,18 +228,22 @@ async function aiRegradeAndRepriceItem(item, { regradeAllowed = true } = {}) {
   const prompt = [
     regradeAllowed
       ? 'Re-identify, re-grade AND re-price this numismatic item using the photos AND the owner-confirmed facts below.'
-      : 'PRICE-ONLY UPDATE: Do NOT change the coin identity or grade ("' + (item.grade || 'VF 20') + '"). Only recalculate live AUD gold/silver spot melt and current AUD numismatic market value.',
+      : 'PRICE-ONLY UPDATE: Do NOT change the coin identity or grade ("' + (item.grade || 'VF 20') + '"). Only recalculate live AUD gold/silver spot melt, banknote face value, and current AUD numismatic market value.',
     'TREAT ALL OWNER-CONFIRMED FACTS AS UNDISPUTED GROUND TRUTH (THEY OVERRIDE ANY PREVIOUS AI GUESS):',
     '- Current Title / Country / Year / Denomination: ' + item.title + ' | ' + item.country + ' | ' + item.year + ' | ' + item.denomination,
     '- Confirmed Mintmark: ' + (item.mintmarkVerified ? item.mintmark : (item.mintmark || 'Unverified')),
     '- Confirmed Errors/Varieties: ' + confirmedErrText,
     '- Owner Special Details (HIGHEST PRIORITY OVERRIDE — if this specifies denomination like 4 Ducat, metal like solid gold, year, error, or grade, rewrite title, year, denomination, metal, fineWeightOz, and grade to match it; if empty, determine fresh from photos): ' + (hasSpecial ? item.specialDetails.trim() : 'None (re-determine accurately from photos)'),
     '- Current Metal & Fine Weight: ' + (item.metal || 'Unknown') + ', ' + (item.fineWeightOz || 0) + ' troy oz',
+    'For banknotes, calculate "faceValueAud" in AUD (Australian decimal $1–$100 notes at face value, or current international notes converted to AUD; 0 otherwise).',
     'If Special Details indicate forgery/counterfeit, classify grade as Counterfeit and set bullionAud to 0 unless precious metal is explicitly confirmed.',
     'ALL DOLLAR VALUES MUST BE IN AUSTRALIAN DOLLARS (AUD), NEVER USD.',
     'Return JSON:',
     '{',
     '  "title": "Updated full title reflecting any Special Details overrides",',
+    '  "category": "' + (item.category || 'coin') + '",',
+    '  "isProof": ' + Boolean(item.isProof) + ',',
+    '  "faceValueAud": ' + (Number(item.faceValueAud) || 0) + ',',
     '  "country": "' + (item.country || 'Australia') + '",',
     '  "denomination": "Updated denomination",',
     '  "year": "Updated year",',
@@ -196,6 +266,7 @@ async function aiRegradeAndRepriceItem(item, { regradeAllowed = true } = {}) {
 async function aiBulkRevalueCollection(items, onProgress) {
   const activeItems = items.filter((i) => !i.isSold && !i.isUnprocessed);
   if (!activeItems.length) return [];
+  const forcePaid = activeItems.length > 800;
 
   const updates = [];
   for (let i = 0; i < activeItems.length; i += 40) {
@@ -207,6 +278,7 @@ async function aiBulkRevalueCollection(items, onProgress) {
 
     const summaryList = chunk.map((it) => ({
       uuid: it.uuid,
+      category: it.category,
       title: it.title,
       year: it.year,
       denomination: it.denomination,
@@ -219,13 +291,13 @@ async function aiBulkRevalueCollection(items, onProgress) {
     }));
 
     const prompt = [
-      'Using live gold and silver spot prices in AUSTRALIAN DOLLARS (AUD, NOT USD) and current Australian numismatic market prices in AUD, recalculate goldBullionAud, silverBullionAud, bullionAud, and valueAud for each item below. Respect confirmedMintmark, confirmedErrors, and specialDetails as hard facts:',
+      'Using live gold and silver spot prices in AUSTRALIAN DOLLARS (AUD, NOT USD) and current Australian numismatic market prices in AUD, recalculate goldBullionAud, silverBullionAud, bullionAud, faceValueAud (for redeemable Australian/world banknotes in AUD, else 0), and valueAud for each item below. Respect confirmedMintmark, confirmedErrors, and specialDetails as hard facts:',
       JSON.stringify(summaryList),
       'Return JSON array:',
-      '[{ "uuid": "...", "goldBullionAud": 0.0, "silverBullionAud": 0.0, "bullionAud": 0.0, "valueAud": 0.0 }]'
+      '[{ "uuid": "...", "goldBullionAud": 0.0, "silverBullionAud": 0.0, "bullionAud": 0.0, "faceValueAud": 0.0, "valueAud": 0.0 }]'
     ].join('\n');
 
-    const res = await callGemini({ prompt, images: [], jsonMode: true });
+    const res = await callGemini({ prompt, images: [], jsonMode: true, forcePaid });
     if (Array.isArray(res)) updates.push(...res);
   }
   return updates;
@@ -287,50 +359,13 @@ async function aiNoodleCheck({ snapshotImage, denomination, ownedItems, catalogE
 
 async function aiFetchNeededCoinSpecs(entry) {
   const prompt = [
-    'Provide accurate numismatic reference details in AUSTRALIAN DOLLARS (AUD) for this Australian circulated coin:',
+    'Provide accurate numismatic reference details in AUSTRALIAN DOLLARS (AUD) for this Australian coin/set:',
     'System: ' + entry.system + ' (' + entry.denomination + ') | Year: ' + entry.year + ' — ' + entry.label + ' | Mintmark: ' + (entry.mintmark || 'None'),
+    'If this is a mintmark, overdate, error, or distinct commemorative/proof/UNC release, also provide direct Wikimedia Commons or public coin image URLs in "detailPhotos" (showing the coin and/or close-up of the mintmark/overdate) if well known, else [].',
     'Return JSON:',
-    '{ "mintage": "Official mintage figure", "composition": "Metal composition & weight", "designer": "Obverse & reverse designers", "midGradeAud": 0.0, "uncGradeAud": 0.0, "howToSpot": "Identification & error spot guide", "svgVisual": "" }'
+    '{ "mintage": "Official mintage figure", "composition": "Metal composition & weight", "designer": "Obverse & reverse designers", "midGradeAud": 0.0, "uncGradeAud": 0.0, "howToSpot": "Identification & mintmark/error spot guide", "detailPhotos": [] }'
   ].join('\n');
   return await callGemini({ prompt, images: [], jsonMode: true });
-}
-
-async function aiRefreshChecklistAndDiscoverNew(unownedEntries, existingKeys, onProgress) {
-  const priceUpdates = [];
-  for (let i = 0; i < unownedEntries.length; i += 100) {
-    if (i > 0) await sleepMs(2000);
-    const chunk = unownedEntries.slice(i, i + 100);
-    if (onProgress) {
-      onProgress('Pricing AU List ' + (i + 1) + '–' + Math.min(i + 100, unownedEntries.length) + ' of ' + unownedEntries.length + ' in AUD...');
-    }
-    const mappedChunk = chunk.map((e) => ({
-      key: e.key,
-      label: e.year + ' ' + e.denomination + ' ' + e.label + ' (' + (e.mintmark || 'No MM') + ')'
-    }));
-    const prompt = [
-      'Return current typical purchase prices in AUSTRALIAN DOLLARS (AUD, NOT USD) for a circulated mid-grade example AND an uncirculated UNC example for each Australian coin below:',
-      JSON.stringify(mappedChunk),
-      'Return JSON array: [{ "key": "...", "priceAud": 0.0, "uncPriceAud": 0.0 }]'
-    ].join('\n');
-
-    const res = await callGemini({ prompt, images: [], jsonMode: true });
-    if (Array.isArray(res)) priceUpdates.push(...res);
-  }
-
-  if (onProgress) onProgress('Checking for newly issued Australian circulating coins & errors...');
-  await sleepMs(1500);
-  const discoveryPrompt = [
-    'Check for any newly issued Australian circulating coins (2024–2026 King Charles III commemoratives, coloured $2, $1, or major circulating errors) not in existing keys sample: ' + existingKeys.slice(-20).join(', ') + '.',
-    'Return JSON array (or [] if none): [{ "key": "AU_DEC_2D_2026_NEW", "system": "Decimal", "denomination": "$2", "year": "2026", "mintmark": "None", "label": "Full title", "shortLabel": "Short title", "entryType": "commemorative | error | standard", "isDistinctDesign": true, "defaultPriceAud": 5.0 }]'
-  ].join('\n');
-
-  let newEntries = [];
-  try {
-    const disc = await callGemini({ prompt: discoveryPrompt, images: [], jsonMode: true });
-    if (Array.isArray(disc)) newEntries = disc.filter((d) => d.key && !existingKeys.includes(d.key));
-  } catch (_) {}
-
-  return { priceUpdates, newEntries };
 }
 
 async function aiPreloadFullAuList(allEntries, onProgress) {
@@ -343,18 +378,88 @@ async function aiPreloadFullAuList(allEntries, onProgress) {
     }
     const compact = chunk.map((e) => ({
       key: e.key,
+      system: e.system,
       title: e.year + ' ' + e.denomination + ' ' + e.label + (e.mintmark && e.mintmark !== 'None' ? ' (' + e.mintmark + ')' : ''),
-      special: Boolean(e.isDistinctDesign || e.entryType !== 'standard')
+      needsCloseups: Boolean(e.isDistinctDesign || e.entryType !== 'standard' || (e.mintmark && e.mintmark !== 'None'))
     }));
     const prompt = [
-      'Populate complete numismatic reference data in AUSTRALIAN DOLLARS (AUD) for every Australian coin below.',
-      'For any coin where "special" is true (commemorative, error, or key mintmark), also provide a concise "howToSpot" identification guide and a direct Wikimedia Commons or public coin image URL in "photoUrl" if well known (otherwise leave "photoUrl" as empty string "").',
+      'Populate complete numismatic reference data in AUSTRALIAN DOLLARS (AUD) for every Australian coin/set below.',
+      'For any entry where "needsCloseups" is true (mintmarks, overdates, errors, commemoratives, UNC, or Proof), provide a clear "howToSpot" identification guide and up to 2 direct Wikimedia Commons or public coin image URLs in "detailPhotos" (showing the coin and/or mintmark/overdate location) if well known, else [].',
       JSON.stringify(compact),
-      'Return JSON array: [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "photoUrl": "" }]'
+      'Return JSON array: [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
     ].join('\n');
 
-    const res = await callGemini({ prompt, images: [], jsonMode: true });
+    const res = await callGemini({ prompt, images: [], jsonMode: true, forcePaid: true });
     if (Array.isArray(res)) results.push(...res);
   }
   return results;
 }
+
+async function aiLoadNewAuListFromRam(neededEntries, existingKeys, lastCheckedDate, onProgress) {
+  const priceUpdates = [];
+  for (let i = 0; i < neededEntries.length; i += 100) {
+    if (i > 0) await sleepMs(2000);
+    const chunk = neededEntries.slice(i, i + 100);
+    if (onProgress) {
+      onProgress('Updating Needed prices ' + (i + 1) + '–' + Math.min(i + 100, neededEntries.length) + ' of ' + neededEntries.length + ' in AUD...');
+    }
+    const mappedChunk = chunk.map((e) => ({
+      key: e.key,
+      system: e.system,
+      label: e.year + ' ' + e.denomination + ' ' + e.label + ' (' + (e.mintmark || 'No MM') + ')'
+    }));
+    const prompt = [
+      'Return current typical purchase prices in AUSTRALIAN DOLLARS (AUD, NOT USD) for a mid-grade example AND an uncirculated/proof example for each Australian coin/set below:',
+      JSON.stringify(mappedChunk),
+      'Return JSON array: [{ "key": "...", "priceAud": 0.0, "uncPriceAud": 0.0 }]'
+    ].join('\n');
+    const res = await callGemini({ prompt, images: [], jsonMode: true });
+    if (Array.isArray(res)) priceUpdates.push(...res);
+  }
+
+  const sinceClause = lastCheckedDate
+    ? 'released by the Royal Australian Mint (RAM) since ' + lastCheckedDate.slice(0, 10)
+    : 'released by the Royal Australian Mint (RAM) from 2027 onward';
+  if (onProgress) onProgress('Checking Royal Australian Mint website for new releases...');
+  await sleepMs(1500);
+
+  const discoveryPrompt = [
+    'Check for new Australian legal-tender coins and sets ' + sinceClause + ' across Decimal circulating, Uncirculated (UNC), and Proof releases not in existing keys sample: ' + existingKeys.slice(-25).join(', ') + '.',
+    'STRICT INCLUSION & EXCLUSION RULES (DO NOT VIOLATE):',
+    '- ONLY include Australian legal-tender issues where the face value of the coin (or EVERY individual coin in the set) is STRICTLY LESS THAN $50 (e.g., 5c, 10c, 20c, 50c, $1, $2, $5, $10, $20, $25, or standard sets).',
+    '- EXCLUDE all gold bullion coins.',
+    '- EXCLUDE all multi-year Perth Mint silver bullion series (Silver Kookaburras, Silver Kangaroos, Silver Koalas, Wedge-Tailed Eagles, Emus, Swans).',
+    '- EXCLUDE all Chinese Lunar / "Year of the..." coins.',
+    '- EXCLUDE all joint Australia Post / RAM First Day Cover stamp & coin sets (PNCs).',
+    'Return JSON array (or [] if none):',
+    '[{ "key": "AU_SYS_2027_SLUG", "system": "Decimal | Uncirculated | Proof", "denomination": "50c | $1 | $2 | $5 | $10 | $20 | $25 | Set", "year": "2027", "mintmark": "Canberra", "label": "Full RAM Release Title", "shortLabel": "Short Title", "entryType": "commemorative | error | uncirculated | proof | standard", "isDistinctDesign": true, "defaultPriceAud": 25.0, "mintage": "", "composition": "", "howToSpot": "" }]'
+  ].join('\n');
+
+  let newEntries = [];
+  try {
+    const disc = await callGemini({ prompt: discoveryPrompt, images: [], jsonMode: true });
+    if (Array.isArray(disc)) newEntries = disc.filter((d) => d.key && !existingKeys.includes(d.key));
+  } catch (_) {}
+
+  return { priceUpdates, newEntries };
+}
+
+async function aiEnrichCustomAuEntries(customEntries, onProgress) {
+  if (!customEntries.length) return [];
+  if (onProgress) onProgress('Fetching AI specs & prices for ' + customEntries.length + ' custom coin(s)...');
+  const compact = customEntries.map((e) => ({
+    key: e.key,
+    system: e.system,
+    denomination: e.denomination,
+    year: e.year,
+    label: e.label
+  }));
+  const prompt = [
+    'Populate complete numismatic reference data in AUSTRALIAN DOLLARS (AUD) for each user-added Australian coin/set below. Also provide a concise "howToSpot" identification guide and up to 2 direct Wikimedia Commons or public coin image URLs in "detailPhotos" if well known (else []):',
+    JSON.stringify(compact),
+    'Return JSON array: [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
+  ].join('\n');
+  const res = await callGemini({ prompt, images: [], jsonMode: true });
+  return Array.isArray(res) ? res : [];
+}
+
