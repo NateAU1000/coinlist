@@ -369,7 +369,7 @@ async function aiFetchNeededCoinSpecs(entry) {
 }
 
 async function aiPreloadFullAuList(allEntries, onProgress) {
-  const results = [];
+  const results = new Array();
   for (let i = 0; i < allEntries.length; i += 85) {
     if (i > 0) await sleepMs(2500);
     const chunk = allEntries.slice(i, i + 85);
@@ -382,18 +382,45 @@ async function aiPreloadFullAuList(allEntries, onProgress) {
       title: e.year + ' ' + e.denomination + ' ' + e.label + (e.mintmark && e.mintmark !== 'None' ? ' (' + e.mintmark + ')' : ''),
       needsCloseups: Boolean(e.isDistinctDesign || e.entryType !== 'standard' || (e.mintmark && e.mintmark !== 'None'))
     }));
-    const prompt = [
+    const prompt = Array.of(
       'Populate complete numismatic reference data in AUSTRALIAN DOLLARS (AUD) for every Australian coin/set below.',
-      'For any entry where "needsCloseups" is true (mintmarks, overdates, errors, commemoratives, UNC, or Proof), provide a clear "howToSpot" identification guide and up to 2 direct Wikimedia Commons or public coin image URLs in "detailPhotos" (showing the coin and/or mintmark/overdate location) if well known, else [].',
+      'For any entry where "needsCloseups" is true (mintmarks, overdates, errors, commemoratives, UNC, or Proof), provide a clear "howToSpot" identification guide and up to 2 direct Wikimedia Commons or public coin image URLs in "detailPhotos" (showing the coin and/or mintmark/overdate location) if well known, else empty array.',
       JSON.stringify(compact),
       'Return JSON array: [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
-    ].join('\n');
+    ).join('\n');
 
-    const res = await callGemini({ prompt, images: [], jsonMode: true, forcePaid: true });
+    const res = await callGemini({ prompt, images: new Array(), jsonMode: true, forcePaid: true });
     if (Array.isArray(res)) results.push(...res);
   }
+
+  if (onProgress) onProgress('Discovering additional RAM & Perth Mint UNC & Proof releases (<$50)...');
+  await sleepMs(2000);
+  const discoverPrompt = Array.of(
+    'List notable Royal Australian Mint (RAM) and Perth Mint non-circulating Uncirculated (UNC) and Proof single coins and multi-coin sets (1966–2026) that are iconic collector releases.',
+    'STRICT INCLUSION & EXCLUSION RULES:',
+    '- ONLY include Australian legal-tender issues where the face value of the coin (or EVERY coin in the set) is STRICTLY LESS THAN $50 (e.g., 5c, 10c, 20c, 50c, $1, $2, $5, $10, $20, $25, or Set).',
+    '- EXCLUDE all gold bullion coins.',
+    '- EXCLUDE all multi-year Perth Mint silver bullion series (Kookaburras, Kangaroos, Koalas, Wedge-Tailed Eagles, Emus, Swans).',
+    '- EXCLUDE all Chinese Lunar ("Year of the...") coins.',
+    '- EXCLUDE all joint Australia Post / RAM First Day Cover stamp & coin sets (PNCs).',
+    '- Keep Proof coins/sets in system "Proof" and non-proof Uncirculated coins/sets in system "Uncirculated".',
+    'Return JSON array of up to 60 major releases:',
+    '[{ "key": "AU_UNC_OR_PRF_YYYY_SLUG", "system": "Uncirculated | Proof", "denomination": "Set | $25 | $20 | $10 | $5 | $2 | $1 | 50c | 20c", "year": "YYYY", "label": "Full Official Release Title", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
+  ).join('\n');
+  try {
+    const extra = await callGemini({ prompt: discoverPrompt, images: new Array(), jsonMode: true, forcePaid: true });
+    if (Array.isArray(extra)) {
+      for (const item of extra) {
+        if (item && item.key && item.label && (item.system === 'Uncirculated' || item.system === 'Proof')) {
+          results.push({ ...item, isNewDiscovered: true });
+        }
+      }
+    }
+  } catch (_) {}
+
   return results;
 }
+
 
 async function aiLoadNewAuListFromRam(neededEntries, existingKeys, lastCheckedDate, onProgress) {
   const priceUpdates = [];
