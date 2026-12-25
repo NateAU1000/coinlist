@@ -33,6 +33,7 @@ function getStandardCoinAssetPath(denomination, year) {
   if (d === '50c') return y === 1966 ? './images/round-50c.png' : './images/std-50c.jpg';
   if (d === '$1') return './images/std-1d.jpg';
   if (d === '$2') return './images/std-2d.jpg';
+  if (d === '$5') return './images/std-5d.png';
   if (d === 'halfpenny') return y <= 1938 ? './images/std-halfpenny-early.png' : './images/std-halfpenny-late.png';
   if (d === 'penny') return y <= 1936 ? './images/std-penny-early.png' : './images/std-penny-late.png';
   if (d === 'threepence') return y <= 1936 ? './images/std-threepence-early.png' : './images/std-threepence-late.png';
@@ -54,8 +55,25 @@ const AU_DENOMINATIONS = {
     { id: '20c', name: '20 Cents', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 5 },
     { id: '50c', name: '50 Cents', metal: 'Silver / Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 6 },
     { id: '$1', name: '1 Dollar', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 7 },
-    { id: '$2', name: '2 Dollars', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 8 },
-    { id: '$5', name: '5 Dollars', metal: 'Aluminium-Bronze / Bi-Metal', color: '#eab308', ring: '#a16207', order: 9 }
+    { id: '$2', name: '2 Dollars', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 8 }
+  ],
+  Uncirculated: [
+    { id: 'Set', name: 'Uncirculated Sets', metal: 'Multi-Coin Set (<$50 Face)', color: '#38bdf8', ring: '#0284c7', order: 1 },
+    { id: '$5', name: '$5 Uncirculated', metal: 'Al-Br / Bi-Metal / Silver', color: '#eab308', ring: '#a16207', order: 2 },
+    { id: '$2', name: '$2 Uncirculated (Carded)', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 3 },
+    { id: '$1', name: '$1 Uncirculated (Carded)', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 4 },
+    { id: '50c', name: '50c Uncirculated (Carded)', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 5 },
+    { id: '20c', name: '20c Uncirculated (Carded)', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 6 }
+  ],
+  Proof: [
+    { id: 'Set', name: 'Proof Sets', metal: 'Proof Multi-Coin Set (<$50 Face)', color: '#a855f7', ring: '#6b21a8', order: 1 },
+    { id: '$25', name: '$25 Silver Proof', metal: 'Fine Silver .999', color: '#f1f5f9', ring: '#64748b', order: 2 },
+    { id: '$20', name: '$20 Silver Proof', metal: 'Silver .925 / .999', color: '#f1f5f9', ring: '#64748b', order: 3 },
+    { id: '$10', name: '$10 Silver Proof', metal: 'Silver .925 / .999', color: '#f1f5f9', ring: '#64748b', order: 4 },
+    { id: '$5', name: '$5 Proof', metal: 'Silver / Bi-Metal / Al-Br', color: '#eab308', ring: '#a16207', order: 5 },
+    { id: '$2', name: '$2 Proof', metal: 'Silver / Al-Br', color: '#eab308', ring: '#a16207', order: 6 },
+    { id: '$1', name: '$1 Proof', metal: 'Silver / Al-Br', color: '#eab308', ring: '#a16207', order: 7 },
+    { id: '50c', name: '50c Proof', metal: 'Silver / Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 8 }
   ],
   PreDecimal: [
     { id: 'Halfpenny', name: 'Halfpenny', metal: 'Bronze', color: '#b45309', ring: '#78350f', order: 1 },
@@ -79,16 +97,17 @@ function buildStarterAuCatalogArray() {
   const entries = [];
   const add = (item) => {
     const meta = AU_DENOMINATIONS[item.system].find((d) => d.id === item.denomination) || { color: '#cbd5e1', ring: '#94a3b8', metal: '' };
-    const isSpecial = Boolean(item.isDistinctDesign || item.entryType === 'error' || item.entryType === 'mintmark' || item.entryType === 'commemorative');
+    const isSpecial = Boolean(item.isDistinctDesign || item.entryType === 'error' || item.entryType === 'mintmark' || item.entryType === 'commemorative' || item.entryType === 'uncirculated' || item.entryType === 'proof');
     const badgeText = item.entryType === 'error' ? 'ERROR' : (item.mintmark && item.mintmark !== 'None' ? 'MM: ' + item.mintmark : (isSpecial ? 'SPECIAL' : ''));
     const fallbackSvg = buildCoinSvg({ denom: item.denomination, label: item.year, sub: isSpecial ? (item.shortLabel || item.label) : 'Standard Design', color: meta.color, ring: meta.ring, badge: badgeText });
-    const customPng = (!isSpecial || item.key === 'AU_DEC_50C_1966_ROUND' || item.denomination === 'Sovereign' || item.denomination === 'Half Sovereign')
+    const useStdAsset = !item.isDistinctDesign && (item.system === 'Decimal' || item.system === 'PreDecimal');
+    const customPng = (useStdAsset || item.key === 'AU_DEC_50C_1966_ROUND' || item.denomination === 'Sovereign' || item.denomination === 'Half Sovereign')
       ? getStandardCoinAssetPath(item.denomination, item.year)
       : '';
     entries.push({
       key: item.key, system: item.system, denomination: item.denomination, year: String(item.year),
       mintmark: item.mintmark || 'None', label: item.label, shortLabel: item.shortLabel || item.label,
-      entryType: item.entryType || 'standard', isDistinctDesign: isSpecial,
+      entryType: item.entryType || 'standard', isDistinctDesign: Boolean(item.isDistinctDesign),
       priceAud: item.defaultPriceAud || 2, uncPriceAud: Math.round((item.defaultPriceAud || 2) * 3),
       mintage: item.mintage || '',
       composition: item.composition || (
@@ -97,11 +116,11 @@ function buildStarterAuCatalogArray() {
         new Set('Threepence,Sixpence,Shilling,Florin'.split(',')).has(item.denomination) ? (Number(item.year) <= 1945 ? 'Silver .925' : 'Silver .500') :
         (meta.metal || '')
       ),
-      designer: '', howToSpot: item.howToSpot || '',
+      designer: '', howToSpot: item.howToSpot || '', detailPhotos: [],
       image: customPng || fallbackSvg, fallbackImage: fallbackSvg, updatedAt: new Date().toISOString()
     });
   };
-
+  
   const addCommBatch = (denom, rows, defaultP) => {
     rows.forEach((line, idx) => {
       const parts = line.split('|');
@@ -146,7 +165,7 @@ function buildStarterAuCatalogArray() {
   add({ key: 'AU_DEC_50C_1966_ROUND', system: 'Decimal', denomination: '50c', year: 1966, label: '1966 Round 80% Silver 50c', shortLabel: '1966 Round 50c', entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: 22 });
   const skip50 = new Set('1986 1987 1989 1990 1992'.split(' ').map(Number));
   for (let y = 1969; y <= 2026; y++) {
-    if (!skip50.has(y)) add({ key: 'AU_DEC_50C_' + y, system: 'Decimal', denomination: '50c', year: y, label: y + ' Coat of Arms 50c', defaultPriceAud: y === 1985 || y === 1993 ? 4 : 2 });
+    if (!skip50.has(y)) add({ key: 'AU_DEC_50C_' + y, system: 'Decimal', denomination: '50c', year: y, label: y + ' 50 Cents', defaultPriceAud: y === 1985 || y === 1993 ? 4 : 2 });
   }
   add({ key: 'AU_DEC_50C_2000_INCFLAG', system: 'Decimal', denomination: '50c', year: 2000, label: '2000 Millennium 50c Incused Flag Error', shortLabel: 'Incused Flag', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 65, howToSpot: 'Cross of St George on the Australian flag is recessed instead of raised.' });
   addCommBatch('50c', [
@@ -169,7 +188,7 @@ function buildStarterAuCatalogArray() {
   ], 3);
   const skip1d = new Set('1987 1989 1990 1991 1992'.split(' ').map(Number));
   for (let y = 1984; y <= 2026; y++) {
-    if (!skip1d.has(y)) add({ key: 'AU_DEC_1D_' + y, system: 'Decimal', denomination: '$1', year: y, label: y + ' Mob of Roos $1', defaultPriceAud: 2 });
+    if (!skip1d.has(y)) add({ key: 'AU_DEC_1D_' + y, system: 'Decimal', denomination: '$1', year: y, label: y + ' $1', defaultPriceAud: 2 });
   }
   add({ key: 'AU_DEC_1D_2000_MULE', system: 'Decimal', denomination: '$1', year: 2000, label: '2000 $1 / 10c Obverse Mule Error', shortLabel: '$1/10c Mule', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 1800, howToSpot: 'Distinct double rim on the obverse caused by a smaller 10c obverse die.' });
 
@@ -235,7 +254,7 @@ function buildStarterAuCatalogArray() {
   ], 4);
   const skip2d = new Set('1991 1993'.split(' ').map(Number));
   for (let y = 1988; y <= 2026; y++) {
-    if (!skip2d.has(y)) add({ key: 'AU_DEC_2D_' + y, system: 'Decimal', denomination: '$2', year: y, label: y + ' Aboriginal Elder $2', defaultPriceAud: 3 });
+    if (!skip2d.has(y)) add({ key: 'AU_DEC_2D_' + y, system: 'Decimal', denomination: '$2', year: y, label: y + ' $2', defaultPriceAud: 3 });
   }
   addCommBatch('$2', [
     '2012|Remembrance Day (Gold / Uncoloured Poppy)|12', '2012|Remembrance Day (Red Poppy)|45',
@@ -284,37 +303,56 @@ function buildStarterAuCatalogArray() {
     '2026|Bright Ideas|7', '2026|Our Animals, Our Country|7'
   ], 7);
 
-  addCommBatch('$5', [
-    '1988|Opening of Parliament House (Aluminium-Bronze)|10', '1990|75th Anniversary of ANZAC (Aluminium-Bronze)|12',
-    '1992|International Year of Space (Aluminium-Bronze)|12', '1994|Centenary of Women\'s Enfranchisement (Aluminium-Bronze)|12',
-    '1996|Sir Donald Bradman (Aluminium-Bronze)|15', '1998|Royal Flying Doctor Service (Bi-Metal)|14',
-    '2000|Phar Lap (Bi-Metal)|15', '2000|Sydney 2000 Olympic Games – #01 Aquatics (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #02 Athletics (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #03 Boxing (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #04 Canoe/Kayak (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #05 Hockey (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #06 Fencing (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #07 Badminton (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #08 Triathlon (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #09 Archery (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #10 Rowing (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #11 Judo (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #12 Handball (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #13 Gymnastics (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #14 Taekwondo (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #15 Basketball (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #16 Softball (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #17 Sailing (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #18 Volleyball (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #19 Modern Pentathlon (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #20 Football (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #21 Weightlifting (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #22 Tennis (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #23 Table Tennis (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #24 Shooting (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #25 Cycling (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #26 Equestrian (Aluminium-Bronze)|12', '2000|Sydney 2000 Olympic Games – #27 Baseball (Aluminium-Bronze)|12',
-    '2000|Sydney 2000 Olympic Games – #28 Wrestling (Aluminium-Bronze)|12', '2001|Centenary of Federation – Sir Donald Bradman Tribute (Bi-Metal)|15',
-    '2002|Battle of Sunda Strait – HMAS Perth (Bi-Metal)|15', '2002|Battle of Sunda Strait – USS Houston (Bi-Metal)|15',
-    '2003|Rugby World Cup (Aluminium-Bronze)|15', '2004|150 Years of Steam Railways in Australia (Aluminium-Bronze)|15',
-    '2004|Bicentenary of Tasmania \'H\' Mintmark (Aluminium-Bronze)|15', '2004|Sydney to Athens Olympic Heritage (Aluminium-Bronze)|15',
-    '2005|Australian Open Tennis Centenary (Aluminium-Bronze)|14', '2006|400th Anniversary of Dutch Voyages – Duyfken (Aluminium-Bronze)|14',
-    '2006|XVIII Commonwealth Games Melbourne – Queen\'s Baton Relay (Aluminium-Bronze)|14', '2006|XVIII Commonwealth Games Melbourne – Sporting Spirit (Aluminium-Bronze)|14',
-    '2007|Centenary of Surf Life Saving (Aluminium-Bronze)|14', '2008|100th Anniversary of Sir Donald Bradman\'s Birth (Aluminium-Bronze)|15',
-    '2011|Remembrance Day – Red Poppy (Coloured Aluminium-Bronze)|25', '2011|Royal Visit of Queen Elizabeth II (Aluminium-Bronze)|15',
-    '2014|Centenary of ANZAC – Triangular Silver Uncirculated|45', '2015|Australian Bravery (Gold-Plated Silver Uncirculated)|55',
-    '2015|Australian Lighthouses (Silver Uncirculated)|45', '2016|Lest We Forget – Triangular Silver Uncirculated|45',
-    '2023|Australian World Heritage Properties (Coloured Frosted Aluminium-Bronze)|18', '2023|FIFA Women\'s World Cup (0.5g Gold Frosted Uncirculated)|95',
-    '2023|Mini Money – Emu (0.5g Gold Frosted Uncirculated)|95'
-  ], 14);
+  for (let y = 1966; y <= 2026; y++) {
+    add({ key: 'AU_UNC_SET_' + y, system: 'Uncirculated', denomination: 'Set', year: y, label: y + ' RAM Uncirculated Mint Set', shortLabel: y + ' Mint Set', entryType: 'uncirculated', isDistinctDesign: true, defaultPriceAud: y <= 1975 ? 45 : y >= 2020 ? 35 : 28 });
+    add({ key: 'AU_PRF_SET_' + y, system: 'Proof', denomination: 'Set', year: y, label: y + ' RAM Proof Coin Set', shortLabel: y + ' Proof Set', entryType: 'proof', isDistinctDesign: true, defaultPriceAud: y === 1966 ? 190 : y >= 2020 ? 120 : 65 });
+  }
+
+  const ncltReleases = [
+    'Uncirculated|$5|1988|1988 Opening of Parliament House $5|10', 'Uncirculated|$5|1990|1990 75th Anniversary of ANZAC $5|12',
+    'Uncirculated|$5|1992|1992 International Year of Space $5|12', 'Uncirculated|$5|1994|1994 Centenary of Women\'s Enfranchisement $5|12',
+    'Uncirculated|$5|1996|1996 Sir Donald Bradman $5|15', 'Uncirculated|$5|1998|1998 Royal Flying Doctor Service $5|14',
+    'Uncirculated|$5|2000|2000 Phar Lap Bi-Metal $5|15', 'Uncirculated|$5|2001|2001 Sir Donald Bradman Federation Tribute $5|15',
+    'Uncirculated|$5|2002|2002 Battle of Sunda Strait HMAS Perth $5|15', 'Uncirculated|$5|2002|2002 Battle of Sunda Strait USS Houston $5|15',
+    'Uncirculated|$5|2003|2003 Rugby World Cup $5|15', 'Uncirculated|$5|2004|2004 150 Years of Steam Railways $5|15',
+    'Uncirculated|$5|2004|2004 Bicentenary of Tasmania H Mintmark $5|15', 'Uncirculated|$5|2005|2005 Australian Open Tennis Centenary $5|14',
+    'Uncirculated|$5|2006|2006 400th Anniversary of Dutch Voyages Duyfken $5|14', 'Uncirculated|$5|2007|2007 Centenary of Surf Life Saving $5|14',
+    'Uncirculated|$5|2008|2008 Centenary of Sir Donald Bradman\'s Birth $5|15', 'Uncirculated|$5|2011|2011 Remembrance Day Red Poppy Coloured $5|25',
+    'Uncirculated|$5|2014|2014 Centenary of ANZAC Triangular Silver $5|45', 'Uncirculated|$5|2015|2015 Australian Lighthouses Silver $5|45',
+    'Uncirculated|$5|2016|2016 Lest We Forget Triangular Silver $5|45', 'Uncirculated|$5|2023|2023 Australian World Heritage Coloured $5|18',
+    'Uncirculated|$2|2013|2013 Coronation Purple Stripe $2 C Mintmark (Carded)|95', 'Uncirculated|$2|2014|2014 Remembrance Day Green Dove $2 C Mintmark (Carded)|45',
+    'Uncirculated|$2|2015|2015 Red Poppy $2 C Mintmark (Carded)|65', 'Uncirculated|$1|1992|1992 Barcelona Olympic $1 (Carded)|15',
+    'Uncirculated|$1|2003|2003 Vietnam Veterans $1 (Carded)|12', 'Uncirculated|$1|2020|2020 Tooth Fairy $1 Kit (Carded)|22',
+    'Uncirculated|50c|2016|2016 50th Anniversary Round 50c (Carded)|18', 'Uncirculated|20c|2020|2020 AC/DC 20c Collector Coin (Carded)|20',
+    'Proof|Set|2022|2022 The Royal Ladies $25 Fine Silver Proof Coin Set|480', 'Proof|Set|2023|2023 The Royal Ladies Queen Elizabeth II & Consorts $25 Silver Proof Set|450',
+    'Proof|Set|2024|2024 The Royal Ladies $25 Fine Silver Proof Coin Set|440', 'Proof|Set|1997|1997-2000 Sydney 2000 Olympic Games $20 Silver Proof Collection|650',
+    'Proof|Set|2016|2016 50th Anniversary of Decimal Currency Fine Silver Proof Set|340', 'Proof|$25|2017|2017 Centenary of Trans-Australian Railway $25 Silver Proof|160',
+    'Proof|$25|2018|2018 Centenary of Armistice $25 Gold-Plated Silver Proof|175', 'Proof|$25|2019|2019 50th Anniversary of Moon Landing $25 Domed Silver Proof|220',
+    'Proof|$25|2020|2020 75th Anniversary of End of WWII $25 Silver Proof|170', 'Proof|$25|2022|2022 Queen Elizabeth II Platinum Jubilee $25 Silver Proof|185',
+    'Proof|$25|2023|2023 Coronation of King Charles III $25 Silver Proof|185', 'Proof|$20|1995|1995 50th Anniversary of End of WWII $20 Silver Proof|85',
+    'Proof|$20|1997|1997 Sydney 2000 Olympic Games Series 1 $20 Silver Proof|80', 'Proof|$20|1998|1998 Sydney 2000 Olympic Games Series 2 $20 Silver Proof|80',
+    'Proof|$20|1999|1999 Sydney 2000 Olympic Games Series 3 $20 Silver Proof|80', 'Proof|$20|2000|2000 Sydney 2000 Olympic Games Series 4 $20 Silver Proof|80',
+    'Proof|$20|2001|2001 Centenary of Federation $20 Silver Proof|85', 'Proof|$20|2003|2003 Queen Elizabeth II Coronation 50th Anniversary $20 Silver Proof|85',
+    'Proof|$20|2006|2006 XVIII Commonwealth Games Melbourne $20 Silver Proof|80', 'Proof|$20|2008|2008 Centenary of Australian Rugby League $20 Silver Proof|80',
+    'Proof|$10|1982|1982 Brisbane Commonwealth Games Silver Proof $10|32', 'Proof|$10|1985|1985 State Series Victoria Silver Proof $10|32',
+    'Proof|$10|1988|1988 Australian Bicentenary First Fleet Silver Proof $10|35', 'Proof|$10|1989|1989 Birds of Australia Kookaburra Silver Proof $10|35',
+    'Proof|$5|1988|1988 Opening of Parliament House Silver Proof $5|35', 'Proof|$5|1990|1990 75th Anniversary of ANZAC Silver Proof $5|38',
+    'Proof|$5|1996|1996 Sir Donald Bradman Bi-Metal Proof $5|45', 'Proof|$5|2000|2000 Phar Lap Bi-Metal Proof $5|45',
+    'Proof|$5|2011|2011 Remembrance Day Red Poppy Silver Proof $5|95', 'Proof|$5|2021|2021 Southern Sky Crux Domed Silver Proof $5|110',
+    'Proof|$2|2012|2012 Red Poppy Silver Proof $2 (Cased)|165', 'Proof|$1|1984|1984 First $1 Silver Proof (Cased)|30',
+    'Proof|50c|1966|1966 Round 50c Silver Proof (Cased)|85'
+  ];
+  ncltReleases.forEach((line, idx) => {
+    const parts = line.split('|');
+    const sys = parts[0];
+    const denom = parts[1];
+    const yr = parts[2];
+    const title = parts[3];
+    const price = parts[4];
+    const slug = title.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 24) + '_' + idx;
+    add({ key: 'AU_' + (sys === 'Proof' ? 'PRF' : 'UNC') + '_' + denom.replace('$', 'D').toUpperCase() + '_' + yr + '_' + slug, system: sys, denomination: denom, year: Number(yr), label: title, shortLabel: title, entryType: sys.toLowerCase(), isDistinctDesign: true, defaultPriceAud: Number(price) });
+  });
+
   const skipPre = {
     Halfpenny: new Set('1937 1940 1941 1950 1956 1957 1958'.split(' ').map(Number)),
     Penny: new Set('1937 1945 1954'.split(' ').map(Number)),
@@ -353,22 +391,22 @@ function buildStarterAuCatalogArray() {
         key: 'AU_PRE_' + r.denom.toUpperCase() + '_' + y, system: 'PreDecimal', denomination: r.denom, year: y,
         label: comm || (y + ' ' + r.denom), shortLabel: comm || (y + ' ' + r.denom),
         entryType: comm ? 'commemorative' : (keyPrice ? 'mintmark' : 'standard'),
-        isDistinctDesign: Boolean(comm || keyPrice), defaultPriceAud: keyPrice || r.price
+        isDistinctDesign: Boolean(comm), defaultPriceAud: keyPrice || r.price
       });
     }
   }
 
   const preExtra = [
     { denomination: 'Halfpenny', year: 1916, mintmark: 'Calcutta (I)', label: '1916 Halfpenny Mule (1/4 Anna Obverse)', shortLabel: '1916 Mule', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 3500 },
-    { denomination: 'Halfpenny', year: 1942, mintmark: 'Bombay (I)', label: '1942 (I) Bombay Mint Halfpenny', entryType: 'mintmark', defaultPriceAud: 6 },
-    { denomination: 'Penny', year: 1920, mintmark: 'Sydney', label: '1920 Sydney Mint Penny', entryType: 'mintmark', defaultPriceAud: 14 },
-    { denomination: 'Penny', year: 1933, mintmark: 'Melbourne', label: '1933/2 Overdate Penny Error', shortLabel: '1933/2 Overdate', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 95 },
-    { denomination: 'Penny', year: 1942, mintmark: 'Perth (Y.)', label: '1942 (Y.) Perth Mint Penny', entryType: 'mintmark', defaultPriceAud: 5 },
-    { denomination: 'Threepence', year: 1922, mintmark: 'Melbourne', label: '1922/1 Overdate Threepence Error', shortLabel: '1922/1 Overdate', entryType: 'error', isDistinctDesign: true, defaultPriceAud: 2200 },
-    { denomination: 'Threepence', year: 1942, mintmark: 'Denver (D)', label: '1942 (D) Denver Mint Threepence', entryType: 'mintmark', defaultPriceAud: 8 },
-    { denomination: 'Sixpence', year: 1942, mintmark: 'Denver (D)', label: '1942 (D) Denver Mint Sixpence', entryType: 'mintmark', defaultPriceAud: 10 },
-    { denomination: 'Crown', year: 1937, mintmark: 'Melbourne', label: '1937 George VI Coronation Crown', shortLabel: '1937 Crown', entryType: 'standard', defaultPriceAud: 65 },
-    { denomination: 'Crown', year: 1938, mintmark: 'Melbourne', label: '1938 Key Date Crown', shortLabel: '1938 Key Crown', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: 260 }
+    { denomination: 'Halfpenny', year: 1942, mintmark: 'Bombay (I)', label: '1942 (I) Bombay Mint Halfpenny', entryType: 'mintmark', isDistinctDesign: false, defaultPriceAud: 6 },
+    { denomination: 'Penny', year: 1920, mintmark: 'Sydney', label: '1920 Sydney Mint Penny', entryType: 'mintmark', isDistinctDesign: false, defaultPriceAud: 14 },
+    { denomination: 'Penny', year: 1933, mintmark: 'Melbourne', label: '1933/2 Overdate Penny Error', shortLabel: '1933/2 Overdate', entryType: 'error', isDistinctDesign: false, defaultPriceAud: 95 },
+    { denomination: 'Penny', year: 1942, mintmark: 'Perth (Y.)', label: '1942 (Y.) Perth Mint Penny', entryType: 'mintmark', isDistinctDesign: false, defaultPriceAud: 5 },
+    { denomination: 'Threepence', year: 1922, mintmark: 'Melbourne', label: '1922/1 Overdate Threepence Error', shortLabel: '1922/1 Overdate', entryType: 'error', isDistinctDesign: false, defaultPriceAud: 2200 },
+    { denomination: 'Threepence', year: 1942, mintmark: 'Denver (D)', label: '1942 (D) Denver Mint Threepence', entryType: 'mintmark', isDistinctDesign: false, defaultPriceAud: 8 },
+    { denomination: 'Sixpence', year: 1942, mintmark: 'Denver (D)', label: '1942 (D) Denver Mint Sixpence', entryType: 'mintmark', isDistinctDesign: false, defaultPriceAud: 10 },
+    { denomination: 'Crown', year: 1937, mintmark: 'Melbourne', label: '1937 George VI Coronation Crown', shortLabel: '1937 Crown', entryType: 'standard', isDistinctDesign: false, defaultPriceAud: 65 },
+    { denomination: 'Crown', year: 1938, mintmark: 'Melbourne', label: '1938 Key Date Crown', shortLabel: '1938 Key Crown', entryType: 'mintmark', isDistinctDesign: false, defaultPriceAud: 260 }
   ];
 
   const hsMints = [
