@@ -80,15 +80,28 @@ async function ensurePersistentStorage() {
 }
 ensurePersistentStorage();
 
+function normalizeItemStrikeAndTags(obj) {
+  const isProof = Boolean(obj.isProof || /^PR\b|^PF\b|PROOF/i.test(String(obj.grade || '')));
+  const isSetItem = Boolean(obj.isSetItem || obj.category === 'set');
+  const isCarded = Boolean(obj.isCarded || obj.category === 'carded');
+  const tagSet = new Set(Array.isArray(obj.tags) ? obj.tags.filter(Boolean) : []);
+  tagSet.delete('Proof');
+  tagSet.delete('Set');
+  tagSet.delete('Carded');
+  return { ...obj, isProof, isSetItem, isCarded, tags: Array.from(tagSet) };
+}
+
 async function saveCollectionItem(data) {
   const now = new Date().toISOString();
   if (data.id) {
     const existing = await db.items.get(data.id);
-    const updated = { ...existing, ...data, uuid: existing.uuid || crypto.randomUUID(), gradeRank: parseGradeRank(data.grade ?? existing.grade), version: (existing.version || 1) + 1, updatedAt: now };
+    const merged = normalizeItemStrikeAndTags({ ...existing, ...data });
+    const updated = { ...merged, uuid: existing.uuid || crypto.randomUUID(), gradeRank: parseGradeRank(merged.grade), version: (existing.version || 1) + 1, updatedAt: now };
     await db.items.put(updated);
     return updated;
   } else {
-    const record = { ...data, uuid: data.uuid || crypto.randomUUID(), gradeRank: parseGradeRank(data.grade), isSold: Boolean(data.isSold), isUnprocessed: Boolean(data.isUnprocessed), needsRegrade: Boolean(data.needsRegrade), version: 1, createdAt: now, updatedAt: now };
+    const merged = normalizeItemStrikeAndTags(data);
+    const record = { ...merged, uuid: merged.uuid || crypto.randomUUID(), gradeRank: parseGradeRank(merged.grade), isSold: Boolean(merged.isSold), isUnprocessed: Boolean(merged.isUnprocessed), needsRegrade: Boolean(merged.needsRegrade), version: 1, createdAt: now, updatedAt: now };
     const id = await db.items.add(record);
     return { ...record, id };
   }
@@ -106,7 +119,10 @@ function serializeItemRow(item) {
 
   return {
     uuid: key, batchId: item.batchId || '', title: item.title || '', category: item.category || 'coin',
-    isCommemorative: item.isCommemorative ? 'true' : 'false', country: item.country || '',
+    isCommemorative: item.isCommemorative ? 'true' : 'false',
+    isProof: item.isProof ? 'true' : 'false',
+    isCarded: item.isCarded ? 'true' : 'false',
+    faceValueAud: Number(item.faceValueAud) || 0, country: item.country || '',
     denomination: item.denomination || '', year: item.year || '', mintmark: item.mintmark || '',
     mintmarkVerified: item.mintmarkVerified ? 'true' : 'false', mintage: item.mintage || '',
     rarity: item.rarity || 'Common', grade: item.grade || '', gradeRank: item.gradeRank || 0,
@@ -132,6 +148,8 @@ function hydrateItemFromRow(row, local, frontImage, backImage, extraImages) {
   return {
     ...(local || {}), uuid: row.uuid, batchId: row.batchId || '', title: row.title || '',
     category: row.category || 'coin', isCommemorative: row.isCommemorative === 'true',
+    isProof: row.isProof === 'true', isCarded: row.isCarded === 'true',
+    faceValueAud: Number(row.faceValueAud) || 0,
     country: row.country || '', denomination: row.denomination || '', year: row.year || '',
     mintmark: row.mintmark || '', mintmarkVerified: row.mintmarkVerified === 'true',
     mintage: row.mintage || '', rarity: row.rarity || 'Common', grade: row.grade || '',
@@ -258,10 +276,13 @@ async function performVersionedICloudSync(targetMode, onProgress) {
 
   try {
     const remoteAu = JSON.parse(await (await (await iCloudDirHandle.getFileHandle('au_checklist.json')).getFile()).text());
+    let populatedCount = 0;
     for (const rEntry of remoteAu) {
+      if (rEntry.mintage) populatedCount++;
       const lEntry = await db.auChecklist.get(rEntry.key);
       if (!lEntry || (rEntry.updatedAt || '') > (lEntry.updatedAt || '')) await db.auChecklist.put(rEntry);
     }
+    if (populatedCount >= 50) await setSetting('auListPreloadedAt', now);
   } catch (_) {}
 
   if (effectiveMode === 'off') {
@@ -328,7 +349,13 @@ async function importCollectionZip(file, onProgress) {
   if (!csvFile) throw new Error('Invalid backup: collection.csv not found.');
   const parsed = Papa.parse(await csvFile.async('text'), { header: true, skipEmptyLines: true });
   const auFile = zip.file('au_checklist.json');
-  if (auFile) await db.auChecklist.bulkPut(JSON.parse(await auFile.async('text')));
+  if (auFile) {
+    const importedAu = JSON.parse(await auFile.async('text'));
+    await db.auChecklist.bulkPut(importedAu);
+    if (importedAu.filter((e) => e.mintage).length >= 50) {
+      await setSetting('auListPreloadedAt', new Date().toISOString());
+    }
+  }
   const readImg = async (fn) => { const f = fn ? zip.file('images/' + fn) : null; return f ? 'data:image/jpeg;base64,' + (await f.async('base64')) : ''; };
 
   for (let i = 0; i < parsed.data.length; i++) {
