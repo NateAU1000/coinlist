@@ -1796,7 +1796,6 @@ async function renderChecklistView() {
       groups.push({ headerTitle: meta.name, headerSub: ownedCount + ' / ' + allForDenom.length + ' Owned (' + Math.round((ownedCount / Math.max(1, allForDenom.length)) * 100) + '%)', headerDenom: d, items: sortEntries(groupItems) });
     }
   } else {
-  } else {
     const years = [...new Set(entries.map((e) => e.year))].sort((a, b) => (parseInt(a, 10) || 0) - (parseInt(b, 10) || 0));
     for (const y of years) {
       const groupItems = entries.filter((e) => e.year === y);
@@ -1805,6 +1804,7 @@ async function renderChecklistView() {
       groups.push({ headerTitle: y + ' ' + sysLabel, headerSub: ownedCount + ' / ' + groupItems.length + ' Owned', headerDenom: '', items: sortEntries(groupItems) });
     }
   }
+
 
   let draftAuSearch = APP_STATE.auSearch;
   const runAuSearch = () => { APP_STATE.auSearch = draftAuSearch; renderApp(); };
@@ -1901,7 +1901,7 @@ async function renderChecklistView() {
   };
 
   const auActiveFilterCount = APP_STATE.auFilters.denominations.length + APP_STATE.auFilters.decades.length + APP_STATE.auFilters.rarities.length;
-  const searchInput = el('input', { type: 'text', value: APP_STATE.auSearch, placeholder: 'Search AU coins, years, mintmarks, errors...', className: 'w-full bg-white border border-slate-200 rounded-xl pl-3 pr-9 py-2 text-xs text-slate-900 shadow-2xs focus:outline-none focus:border-blue-500', oninput: (e) => { APP_STATE.auSearch = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); renderApp(); } } });
+  const searchInput = el('input', { type: 'text', value: draftAuSearch, placeholder: 'Search AU coins, years, mintmarks, errors...', className: 'w-full bg-white border border-slate-200 rounded-xl pl-3 pr-9 py-2 text-xs text-slate-900 shadow-2xs focus:outline-none focus:border-blue-500', oninput: (e) => { draftAuSearch = e.target.value; }, onkeydown: (e) => { if (e.key === 'Enter') { e.preventDefault(); runAuSearch(); } } });
   const clearAuFiltersOnly = () => { APP_STATE.auSelectedDenoms = new Array(); APP_STATE.auSelectedYears = new Array(); APP_STATE.auFilters = { denominations: new Array(), decades: new Array(), rarities: new Array() }; renderApp(); };
   const switchAuTab = (nextSys) => {
     APP_STATE.auSystem = nextSys;
@@ -1936,7 +1936,7 @@ async function renderChecklistView() {
       auTabs.map((t) => el('button', { className: 'py-1.5 rounded-lg transition truncate px-1 ' + (APP_STATE.auSystem === t.id ? 'bg-slate-900 text-white' : 'text-slate-600'), text: t.label, onclick: () => switchAuTab(t.id) }))
     ),
     el('div', { className: 'flex items-center gap-1.5' }, Array.of(
-      el('div', { className: 'relative flex-1 min-w-0' }, Array.of(searchInput, el('button', { 'aria-label': 'Search', className: 'absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-slate-100 text-slate-700', text: '🔍', onclick: () => renderApp() }))),
+      el('div', { className: 'relative flex-1 min-w-0' }, Array.of(searchInput, el('button', { 'aria-label': 'Search', className: 'absolute right-1.5 top-1/2 -translate-y-1/2 p-1.5 rounded-lg bg-slate-100 text-slate-700', text: '🔍', onclick: runAuSearch }))),
       el('button', { className: 'shrink-0 px-2.5 py-2 rounded-xl bg-white border border-slate-200 text-blue-600 text-xs font-semibold shadow-2xs active:bg-blue-50', text: '+ Add', onclick: () => { APP_STATE.auAddMissingOpen = !APP_STATE.auAddMissingOpen; renderApp(); } })
     )),
     APP_STATE.auAddMissingOpen
@@ -2087,7 +2087,7 @@ async function renderAuNeededDetailView(key) {
 
   const titleEl = el('h1', { className: 'font-extrabold text-base text-slate-900 leading-tight cursor-pointer select-text', text: entry.label });
   const auSearchLabel = /^australian?\b/i.test(entry.label) ? entry.label : 'Australian ' + entry.label;
-  attachTitleTapAndSearch(titleEl, () => auSearchLabel);
+  attachTitleTapAndSearch(titleEl, auSearchLabel);
 
   const root = el('div', { className: 'space-y-3 pb-4' }, [
     el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs text-center space-y-2' }, [
@@ -2197,7 +2197,7 @@ async function renderAuStockView(key) {
   const totalVal = stock.reduce((acc, i) => acc + (Number(i.valueAud) || 0), 0);
   const rawTitle = entry ? entry.label : key;
   const titleEl = el('h2', { className: 'font-bold text-sm text-slate-900 truncate cursor-pointer select-text', text: rawTitle + ' • My Stock' });
-  attachTitleTapAndSearch(titleEl, () => (/^australian?\b/i.test(rawTitle) ? rawTitle : 'Australian ' + rawTitle));
+  attachTitleTapAndSearch(titleEl, /^australian?\b/i.test(rawTitle) ? rawTitle : 'Australian ' + rawTitle);
 
   return el('div', { className: 'space-y-3 pb-4' }, [
     el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, [
@@ -2523,8 +2523,8 @@ async function openSettingsModal() {
         el('button', { disabled: !hasAnyKey, className: 'w-full py-2.5 rounded-xl text-xs font-bold shadow-xs transition ' + (hasAnyKey ? 'bg-amber-400 text-slate-950 active:opacity-90' : 'bg-slate-200 text-slate-400 cursor-not-allowed'), text: 'Re-Price All Collection Items in AUD', onclick: async () => { try { const items = await db.items.toArray(); const updates = await aiBulkRevalueCollection(items, (msg) => showToast(msg, 12000)); for (const u of updates) { const existing = items.find((i) => i.uuid === u.uuid); if (existing) await saveCollectionItem({ ...existing, goldBullionAud: Number(u.goldBullionAud) || 0, silverBullionAud: Number(u.silverBullionAud) || 0, bullionAud: Number(u.bullionAud) || 0, faceValueAud: Number(u.faceValueAud) || 0, valueAud: Number(u.valueAud) || existing.valueAud }); } showToast('Re-priced ' + updates.length + ' items in AUD!'); renderApp(); } catch (err) { showToast(err.message || 'Bulk re-price failed.'); } } })
       )),
       el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3' }, Array.of(
-        el('div', { className: 'flex items-center justify-between' }, Array.of(el('span', { className: 'font-bold text-sm text-slate-900', text: '💾 Local Backup & Storage' }), el('span', { className: 'text-xs font-semibold text-emerald-700', text: storage.persisted ? 'Persistent Locked' : 'Browser Storage' }))),
-        el('div', { className: 'flex items-center justify-between text-xs text-slate-600' }, Array.of(el('span', { text: 'Used: ' + storage.usedMb + ' MB' }), el('span', { text: 'Last Backup: ' + (state.lastBackupAt ? state.lastBackupAt.slice(0, 10) : 'Never') }))),
+        el('div', { className: 'flex items-center justify-between' }, Array.of(el('span', { className: 'font-bold text-sm text-slate-900', text: '💾 Local Backup & Storage' }), el('span', { className: 'text-xs font-semibold text-emerald-700', text: 'Persistent Locked' }))),
+        el('div', { className: 'flex items-center justify-between text-xs text-slate-600' }, Array.of(el('span', { text: 'Used: ' + storage.usedMB + ' MB' }), el('span', { text: 'Last Backup: ' + (state.lastBackupAt ? state.lastBackupAt.slice(0, 10) : 'Never') }))),
         el('div', { className: 'grid grid-cols-2 gap-2' }, Array.of(
           el('button', { className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800', text: '↑ Export Backup (.ZIP)', onclick: async () => { try { await exportCollectionZip((msg) => showToast(msg, 8000)); showToast('Backup exported!'); openSettingsModal(); } catch (err) { showToast(err.message || 'Export failed.'); } } }),
           el('label', { className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 text-center cursor-pointer' }, Array.of('↓ Import Backup (.ZIP)', zipInput))
@@ -2544,6 +2544,7 @@ function closeSettingsModal() {
 
 async function renderApp() {
   renderHeaderChrome();
+  updateScrollTopFab();
   await updateHeaderStatus();
   const container = document.getElementById('app');
   if (!container) return;
