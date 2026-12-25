@@ -30,7 +30,18 @@ function el(tag, attrs, children) {
   return node;
 }
 
+function imgEl(src, cls, fallbackSrc = '') {
+  const node = el('img', { src: src || fallbackSrc || '', className: cls });
+  if (fallbackSrc) {
+    node.onerror = () => {
+      if (node.src !== fallbackSrc) node.src = fallbackSrc;
+    };
+  }
+  return node;
+}
+
 const APP_STATE = {
+
   topTab: 'add',
   navStack: [],
   scanMode: 'single',
@@ -1298,7 +1309,7 @@ async function renderItemDetailView(uuid) {
           [el('img', { src: p.src, className: 'w-full h-full ' + (isRoundThumb ? 'coin-circle' : 'object-cover') })]
         ),
         el('button', {
-          className: 'absolute -top-1 -right-1 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow-sm active:scale-90',
+          className: 'absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow-sm active:scale-90',
           text: '✕',
           ariaLabel: 'Delete ' + p.label,
           onclick: async (e) => {
@@ -2459,10 +2470,17 @@ async function openSettingsModal() {
         const now = new Date().toISOString();
         for (const row of enriched) {
           const existing = allCatalog.find((c) => c.key === row.key);
-          if (!existing) continue;
-          const photos = Array.isArray(row.detailPhotos) ? row.detailPhotos.filter(Boolean) : (existing.detailPhotos || new Array());
-          await db.auChecklist.put({ ...existing, mintage: row.mintage || existing.mintage, composition: row.composition || existing.composition, designer: row.designer || existing.designer, priceAud: Number(row.priceAud) || existing.priceAud, uncPriceAud: Number(row.uncPriceAud) || existing.uncPriceAud, howToSpot: row.howToSpot || existing.howToSpot, detailPhotos: photos, updatedAt: now });
+          const photos = Array.isArray(row.detailPhotos) ? row.detailPhotos.filter(Boolean) : ((existing && existing.detailPhotos) || new Array());
+          if (existing) {
+            await db.auChecklist.put({ ...existing, mintage: row.mintage || existing.mintage, composition: row.composition || existing.composition, designer: row.designer || existing.designer, priceAud: Number(row.priceAud) || existing.priceAud, uncPriceAud: Number(row.uncPriceAud) || existing.uncPriceAud, howToSpot: row.howToSpot || existing.howToSpot, detailPhotos: photos, updatedAt: now });
+          } else if (row.isNewDiscovered && row.key && row.label) {
+            const sys = row.system === 'Proof' ? 'Proof' : 'Uncirculated';
+            const denom = row.denomination || 'Set';
+            const svg = buildCoinSvg({ denom, label: row.year || '', sub: row.label, badge: sys === 'Proof' ? 'PROOF' : 'UNC' });
+            await db.auChecklist.put({ key: row.key, system: sys, denomination: denom, year: String(row.year || ''), mintmark: 'None', label: row.label, shortLabel: row.label, entryType: sys.toLowerCase(), isDistinctDesign: true, priceAud: Number(row.priceAud) || 25, uncPriceAud: Number(row.uncPriceAud) || 40, mintage: row.mintage || '', composition: row.composition || '', designer: row.designer || '', howToSpot: row.howToSpot || '', detailPhotos: photos, image: svg, fallbackImage: svg, isCustomScanned: true, updatedAt: now });
+          }
         }
+
         await setSetting('auListPreloadedAt', now);
         showToast('Pre-loaded ' + enriched.length + ' AU coin specs!');
         openSettingsModal();
@@ -2492,7 +2510,7 @@ async function openSettingsModal() {
         el('div', { className: 'grid grid-cols-4 text-xs font-semibold text-slate-500' }, Array.of('Off', 'Minimal', 'Partial', 'Full').map((lbl, i) => el('span', { className: (i === 0 ? 'text-left' : i === 3 ? 'text-right' : 'text-center') + (i === activeIdx ? ' text-slate-900 font-bold' : ''), text: lbl }))),
         el('div', { className: 'bg-slate-50 rounded-xl p-2.5 text-xs text-slate-600 border border-slate-100', text: tierDescriptions[activeMode] }),
         el('div', { className: 'grid grid-cols-2 gap-2' }, Array.of(
-          el('button', { className: 'py-2 rounded-xl bg-slate-900 text-white text-xs font-bold', text: '↻ Sync Now', onclick: async () => { try { showToast('Syncing with iCloud...', 6000); const res = await performVersionedICloudSync(); if (res && res.reason === 'picker_cancelled') return; showToast('iCloud Sync complete!'); openSettingsModal(); renderApp(); } catch (err) { showToast(err.message || 'iCloud Sync failed.'); } } }),
+          el('button', { className: 'py-2 rounded-xl bg-slate-900 text-white text-xs font-bold', text: '↻ Sync Now', onclick: async () => { try { showToast('Syncing with iCloud...', 6000); const res = await performVersionedICloudSync(activeMode, (msg) => showToast(msg, 6000)); if (res && res.reason === 'picker_cancelled') return; showToast('iCloud Sync complete!'); openSettingsModal(); renderApp(); } catch (err) { showToast(err.message || 'iCloud Sync failed.'); } } }),
           el('button', { className: 'py-2 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold', text: '📁 Share to iCloud', onclick: async () => { try { await exportCollectionZip((msg) => showToast(msg, 6000)); showToast('Save ZIP to iCloud Drive in Share Sheet'); } catch (err) { showToast(err.message || 'Export failed.'); } } })
         ))
       )),
