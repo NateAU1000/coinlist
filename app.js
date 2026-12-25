@@ -2013,8 +2013,9 @@ async function renderChecklistView() {
       ]),
       el('div', { className: 'space-y-2' }, g.items.map(buildChecklistRowNode))
     ])))
-  ]);
+  ));
 }
+
 async function parseAndAddMissingAuCoins(rawText, fetchAiSpecs) {
   const lines = String(rawText || '').split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return showToast('Enter at least one coin or set line first.');
