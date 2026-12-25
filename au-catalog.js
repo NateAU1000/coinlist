@@ -59,22 +59,22 @@ const AU_DENOMINATIONS = {
   ),
   Uncirculated: Array.of(
     { id: 'Set', name: 'Uncirculated Sets', metal: 'Multi-Coin Set (<$50 Face)', color: '#38bdf8', ring: '#0284c7', order: 1 },
-    { id: '$5', name: '$5 Uncirculated', metal: 'Al-Br / Bi-Metal / Silver', color: '#eab308', ring: '#a16207', order: 2 },
-    { id: '$2', name: '$2 Uncirculated (Carded)', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 3 },
+    { id: '20c', name: '20c Uncirculated (Carded)', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 2 },
+    { id: '50c', name: '50c Uncirculated (Carded)', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 3 },
     { id: '$1', name: '$1 Uncirculated (Carded)', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 4 },
-    { id: '50c', name: '50c Uncirculated (Carded)', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 5 },
-    { id: '20c', name: '20c Uncirculated (Carded)', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 6 }
+    { id: '$2', name: '$2 Uncirculated (Carded)', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 5 },
+    { id: '$5', name: '$5 Uncirculated', metal: 'Al-Br / Bi-Metal / Silver', color: '#eab308', ring: '#a16207', order: 6 }
   )
 };
 AU_DENOMINATIONS.Proof = Array.of(
   { id: 'Set', name: 'Proof Sets', metal: 'Proof Multi-Coin Set (<$50 Face)', color: '#a855f7', ring: '#6b21a8', order: 1 },
-  { id: '$25', name: '$25 Silver Proof', metal: 'Silver .999', color: '#f1f5f9', ring: '#64748b', order: 2 },
-  { id: '$20', name: '$20 Silver Proof', metal: 'Silver .925 / .999', color: '#f1f5f9', ring: '#64748b', order: 3 },
-  { id: '$10', name: '$10 Silver Proof', metal: 'Silver .925 / .999', color: '#f1f5f9', ring: '#64748b', order: 4 },
+  { id: '50c', name: '50c Proof', metal: 'Silver / Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 2 },
+  { id: '$1', name: '$1 Proof', metal: 'Silver / Al-Br', color: '#eab308', ring: '#a16207', order: 3 },
+  { id: '$2', name: '$2 Proof', metal: 'Silver / Al-Br', color: '#eab308', ring: '#a16207', order: 4 },
   { id: '$5', name: '$5 Proof', metal: 'Silver / Bi-Metal / Al-Br', color: '#eab308', ring: '#a16207', order: 5 },
-  { id: '$2', name: '$2 Proof', metal: 'Silver / Al-Br', color: '#eab308', ring: '#a16207', order: 6 },
-  { id: '$1', name: '$1 Proof', metal: 'Silver / Al-Br', color: '#eab308', ring: '#a16207', order: 7 },
-  { id: '50c', name: '50c Proof', metal: 'Silver / Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 8 }
+  { id: '$10', name: '$10 Silver Proof', metal: 'Silver .925 / .999', color: '#f1f5f9', ring: '#64748b', order: 6 },
+  { id: '$20', name: '$20 Silver Proof', metal: 'Silver .925 / .999', color: '#f1f5f9', ring: '#64748b', order: 7 },
+  { id: '$25', name: '$25 Silver Proof', metal: 'Silver .999', color: '#f1f5f9', ring: '#64748b', order: 8 }
 );
 
 AU_DENOMINATIONS.PreDecimal = Array.of(
