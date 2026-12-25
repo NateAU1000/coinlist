@@ -1990,53 +1990,94 @@ async function refreshAuChecklistPricesAndNew() {
 }
 
 async function renderAuNeededDetailView(key) {
-  const entry = (db.auChecklist ? await db.auChecklist.get(key) : null) || AU_CATALOG_MAP[key];
-  if (!entry) return el('div', { className: 'bg-white rounded-2xl p-6 text-center text-xs text-slate-500', text: 'Coin reference not found.' });
+  const catalog = await getLiveAuChecklist();
+  const entry = catalog.find((c) => c.key === key);
+  if (!entry) return el('div', { className: 'p-4 text-xs text-slate-500', text: 'Coin entry not found.' });
 
-  const isSpecial = entry.isDistinctDesign || entry.entryType !== 'standard';
-  const midCost = entry.priceAud || entry.defaultPriceAud || 2;
-  const uncCost = entry.uncPriceAud || Math.round(midCost * 2.5);
-  const imgNode = el('img', { src: entry.image, className: 'w-40 h-40 coin-circle shadow-lg' });
-  if (entry.fallbackImage) imgNode.onerror = () => { imgNode.src = entry.fallbackImage; };
-
-  const heroBox = el(
-    'div',
-    { className: 'relative coin-well rounded-2xl p-5 flex flex-col items-center justify-center border border-slate-700 shadow-sm ' + (isSpecial ? 'cursor-pointer' : ''), onclick: () => { if (isSpecial) openPhotoInspector(entry.image, entry.label); } },
-    [
-      entry.entryType === 'error' ? el('span', { className: 'absolute top-3 left-3 text-[10px] font-bold px-2 py-0.5 rounded bg-rose-600 text-white', text: 'Error Variety' }) : entry.entryType === 'commemorative' ? el('span', { className: 'absolute top-3 left-3 text-[10px] font-bold px-2 py-0.5 rounded bg-blue-600 text-white', text: 'Commemorative' }) : null,
-      isSpecial ? el('span', { className: 'absolute top-3 right-3 text-xs bg-black/50 text-white w-7 h-7 rounded-full flex items-center justify-center', text: '🔍' }) : null,
-      imgNode,
-      el('span', { className: 'text-[11px] text-slate-400 mt-2.5', text: isSpecial ? 'Tap image for full-width zoom' : 'Standard Circulated Reverse' })
-    ]
-  );
-
-  const specsChildren = [
-    el('div', { className: 'flex items-start justify-between gap-2' }, [
-      el('div', {}, [el('h2', { className: 'font-bold text-base text-slate-900', text: entry.label }), el('p', { className: 'text-xs text-slate-500', text: 'Australian ' + entry.system + ' • ' + entry.denomination + ' • Date: ' + entry.year })]),
-      el('button', { className: 'shrink-0 text-xs font-semibold text-blue-600 bg-blue-50 border border-blue-200 px-2.5 py-1.5 rounded-xl', text: '✨ AI Specs', onclick: () => fetchAiDetailsForNeededCoin(entry.key) })
-    ]),
-    el('div', { className: 'grid grid-cols-2 gap-2 text-xs pt-1' }, [
-      el('div', { className: 'bg-slate-50 p-2.5 rounded-xl border border-slate-100' }, [el('span', { className: 'text-slate-400 block text-[10px]', text: 'Mintage' }), el('b', { className: 'text-slate-900', text: entry.mintage || 'Run Pre-Load in Settings' })]),
-      el('div', { className: 'bg-slate-50 p-2.5 rounded-xl border border-slate-100' }, [el('span', { className: 'text-slate-400 block text-[10px]', text: 'Mintmark' }), el('b', { className: 'text-slate-900', text: entry.mintmark || 'None' })])
-    ])
-  ];
-  if (entry.composition) specsChildren.push(el('div', { className: 'text-xs text-slate-600' }, [el('b', { text: 'Composition: ' }), entry.composition]));
-  if (entry.designer) specsChildren.push(el('div', { className: 'text-xs text-slate-600' }, [el('b', { text: 'Designer: ' }), entry.designer]));
+  const titleEl = el('h1', { className: 'font-extrabold text-base text-slate-900 leading-tight cursor-pointer select-text', text: entry.label });
+  const auSearchLabel = /^australian?\b/i.test(entry.label) ? entry.label : 'Australian ' + entry.label;
+  attachTitleTapAndSearch(titleEl, () => auSearchLabel);
 
   const root = el('div', { className: 'space-y-3 pb-4' }, [
-    heroBox,
-    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, specsChildren),
-    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs' }, [
-      el('div', { className: 'text-xs font-bold text-slate-900 mb-2', text: 'Estimated Purchase Cost (AUD)' }),
-      el('div', { className: 'grid grid-cols-2 gap-2.5' }, [
-        el('div', { className: 'bg-slate-50 rounded-xl p-3 border border-slate-100 text-center' }, [el('div', { className: 'text-[10px] font-semibold text-slate-500 uppercase', text: 'Mid-Grade (VF–EF)' }), el('div', { className: 'text-lg font-extrabold text-amber-600 mt-0.5', text: formatMoney(midCost) })]),
-        el('div', { className: 'bg-slate-50 rounded-xl p-3 border border-slate-100 text-center' }, [el('div', { className: 'text-[10px] font-semibold text-slate-500 uppercase', text: 'Uncirculated (UNC)' }), el('div', { className: 'text-lg font-extrabold text-slate-900 mt-0.5', text: formatMoney(uncCost) })])
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs text-center space-y-2' }, [
+      el('div', { className: 'w-44 h-44 mx-auto coin-well rounded-full overflow-hidden border-2 border-slate-600 shadow-inner cursor-zoom-in', onclick: () => openPhotoInspector(entry.image, entry.label) }, [imgEl(entry.image, 'w-full h-full coin-circle', entry.fallbackImage)]),
+      titleEl,
+      el('div', { className: 'text-xs text-slate-500', text: (entry.system === 'PreDecimal' ? 'Pre-Decimal' : entry.system) + ' • ' + entry.denomination + ' • Year: ' + entry.year + (entry.mintmark && entry.mintmark !== 'None' ? ' • Mint: ' + entry.mintmark : '') }),
+      el('div', { className: 'text-[10px] text-slate-400', text: 'Tap title to copy • Double-tap to Google search' })
+    ]),
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, [
+      el('div', { className: 'flex items-center justify-between' }, [
+        el('span', { className: 'text-xs font-bold text-slate-900', text: 'Estimated Purchase Cost (AUD)' }),
+        el('button', {
+          className: 'px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold active:bg-blue-100',
+          text: '✨ AI Specs',
+          onclick: async () => {
+            try {
+              showToast('Fetching specs & detail photos in AUD...', 10000);
+              const specs = await aiFetchNeededCoinSpecs(entry);
+              const photos = Array.isArray(specs.detailPhotos) ? specs.detailPhotos.filter(Boolean) : (entry.detailPhotos || []);
+              if (db.auChecklist) {
+                await db.auChecklist.put({ ...entry, mintage: specs.mintage || entry.mintage, composition: specs.composition || entry.composition, designer: specs.designer || entry.designer, priceAud: Number(specs.midGradeAud) || entry.priceAud, uncPriceAud: Number(specs.uncGradeAud) || entry.uncPriceAud, howToSpot: specs.howToSpot || entry.howToSpot, detailPhotos: photos, updatedAt: new Date().toISOString() });
+              }
+              showToast('Specs & AUD pricing updated!');
+              renderApp();
+            } catch (err) { showToast(err.message || 'Could not fetch specs.'); }
+          }
+        })
+      ]),
+      el('div', { className: 'grid grid-cols-2 gap-2' }, [
+        el('div', { className: 'bg-slate-50 rounded-xl p-2.5 border border-slate-100' }, [el('div', { className: 'text-[10px] text-slate-400', text: 'Circulated / Mid-Grade' }), el('div', { className: 'font-extrabold text-sm text-slate-900', text: formatMoney(entry.priceAud) })]),
+        el('div', { className: 'bg-slate-50 rounded-xl p-2.5 border border-slate-100' }, [el('div', { className: 'text-[10px] text-slate-400', text: 'UNC / Proof Grade' }), el('div', { className: 'font-extrabold text-sm text-emerald-700', text: formatMoney(entry.uncPriceAud || entry.priceAud * 3) })])
+      ]),
+      el('div', { className: 'text-xs text-slate-600 space-y-1 pt-1 border-t border-slate-100' }, [
+        el('div', {}, [el('span', { className: 'text-slate-400', text: 'Mintage: ' }), el('b', { text: entry.mintage || 'Tap ✨ AI Specs to load' })]),
+        el('div', {}, [el('span', { className: 'text-slate-400', text: 'Composition: ' }), el('b', { text: entry.composition || 'Standard' })]),
+        entry.designer ? el('div', {}, [el('span', { className: 'text-slate-400', text: 'Designer: ' }), el('b', { text: entry.designer })]) : null
       ])
     ])
   ]);
+
+  if (entry.detailPhotos && entry.detailPhotos.length) {
+    root.appendChild(
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, [
+        el('div', { className: 'text-xs font-bold text-slate-900', text: '🔍 Mintmark & Variety Reference Photos (Tap to Zoom)' }),
+        el('div', { className: 'grid grid-cols-2 gap-2' }, entry.detailPhotos.map((url, idx) =>
+          el('div', { className: 'aspect-square coin-well rounded-xl overflow-hidden border border-slate-600 cursor-zoom-in', onclick: () => openPhotoInspector(url, entry.label + ' Detail ' + (idx + 1)) }, [
+            imgEl(url, 'w-full h-full object-contain', entry.fallbackImage)
+          ])
+        ))
+      ])
+    );
+  }
+
   if (entry.howToSpot) {
     root.appendChild(el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, [el('div', { className: 'text-xs font-bold text-slate-900', text: '👁️ Identification & Error Guide' }), el('p', { className: 'text-xs text-slate-600 leading-relaxed', text: entry.howToSpot })]));
   }
+
+  const candidates = (await db.items.toArray()).filter((i) => !i.isSold && !i.isUnprocessed).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  let selectedLink = entry.linkedItemUuid || '';
+  const linkSelect = el('select', { className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs text-slate-900', onchange: (e) => { selectedLink = e.target.value; } }, [
+    el('option', { value: '', selected: !selectedLink, text: 'No linked item (Mark as Have only)' }),
+    ...candidates.map((it) => el('option', { value: it.uuid, selected: selectedLink === it.uuid, text: it.title + (it.grade ? ' (' + it.grade + ')' : '') }))
+  ]);
+
+  root.appendChild(
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, [
+      el('div', { className: 'text-xs font-bold text-slate-900', text: 'Collection Status & Optional Link' }),
+      el('p', { className: 'text-[11px] text-slate-500', text: 'Tick this off your needed list manually, or link it to an item in your collection (such as a PNC, Mint Set, or carded release).' }),
+      linkSelect,
+      el('div', { className: 'grid ' + (entry.manualHave || entry.linkedItemUuid ? 'grid-cols-2' : 'grid-cols-1') + ' gap-2' }, [
+        el('button', {
+          className: 'py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-xs active:opacity-90',
+          text: selectedLink ? '✓ Save Link & Mark Have' : '✓ Mark as Have',
+          onclick: async () => { if (db.auChecklist) await db.auChecklist.put({ ...entry, manualHave: true, linkedItemUuid: selectedLink, updatedAt: new Date().toISOString() }); showToast(selectedLink ? 'Linked to collection item!' : 'Marked as Have!'); popView(); }
+        }),
+        (entry.manualHave || entry.linkedItemUuid)
+          ? el('button', { className: 'py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold', text: '✕ Unmark Have', onclick: async () => { if (db.auChecklist) await db.auChecklist.put({ ...entry, manualHave: false, linkedItemUuid: '', updatedAt: new Date().toISOString() }); showToast('Returned to Needed list'); popView(); } })
+          : null
+      ])
+    ])
+  );
   return root;
 }
 
@@ -2063,10 +2104,13 @@ async function renderAuStockView(key) {
   const ownedByKey = matchActiveOwnedForChecklist(activeItems, allCatalog);
   const stock = ownedByKey[key] || [];
   const totalVal = stock.reduce((acc, i) => acc + (Number(i.valueAud) || 0), 0);
+  const rawTitle = entry ? entry.label : key;
+  const titleEl = el('h2', { className: 'font-bold text-sm text-slate-900 truncate cursor-pointer select-text', text: rawTitle + ' • My Stock' });
+  attachTitleTapAndSearch(titleEl, () => (/^australian?\b/i.test(rawTitle) ? rawTitle : 'Australian ' + rawTitle));
 
   return el('div', { className: 'space-y-3 pb-4' }, [
     el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, [
-      el('h2', { className: 'font-bold text-sm text-slate-900 truncate', text: (entry ? entry.label : key) + ' • My Stock' }),
+      titleEl,
       el('div', { className: 'grid grid-cols-2 gap-2' }, [
         el('div', { className: 'bg-amber-50/70 border border-amber-200/80 rounded-xl px-3 py-2 text-xs font-bold text-amber-900', text: 'Owned: ' + stock.length + ' Coin(s)' }),
         el('div', { className: 'bg-blue-50/70 border border-blue-200/80 rounded-xl px-3 py-2 text-xs font-bold text-blue-900', text: 'Total Value: ' + formatMoney(totalVal) })
@@ -2079,6 +2123,7 @@ async function renderAuStockView(key) {
     el('div', { className: 'space-y-2' }, stock.map((item) => buildCollectionItemRowNode(item, APP_STATE.colShowPhotos)))
   ]);
 }
+
 async function renderStatsView() {
   const allItems = await db.items.toArray();
   const filtered = applyCollectionQuery(allItems, APP_STATE.statsFilters, '', 'value_desc');
