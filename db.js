@@ -328,9 +328,10 @@ async function performVersionedICloudSync(targetMode, onProgress) {
 async function getStorageEstimate() {
   if (navigator.storage && navigator.storage.estimate) {
     const { usage, quota } = await navigator.storage.estimate();
-    return { usedMB: ((usage || 0) / (1024 * 1024)).toFixed(1), quotaMB: ((quota || 0) / (1024 * 1024)).toFixed(0) };
+    const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+    return { usedMB: ((usage || 0) / (1024 * 1024)).toFixed(1), quotaMB: ((quota || 0) / (1024 * 1024)).toFixed(0), persisted };
   }
-  return { usedMB: 'N/A', quotaMB: 'N/A' };
+  return { usedMB: 'N/A', quotaMB: 'N/A', persisted: false };
 }
 
 async function exportCollectionZip(onProgress) {
