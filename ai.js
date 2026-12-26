@@ -67,37 +67,50 @@ async function getActiveApiRoutingState() {
 }
 
 async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
-  const host = ['generativelanguage', 'googleapis', 'com'].join('.');
+  const host = Array.of('generativelanguage', 'googleapis', 'com').join('.');
   let lastError = null;
   for (let i = 0; i < GEMINI_MODELS.length; i++) {
-    const model = GEMINI_MODELS[i];
+    const model = GEMINI_MODELS.at(i);
     const endpoint = 'https://' + host + '/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
     for (let attempt = 0; attempt < 2; attempt++) {
+      const t0 = Date.now();
+      if (typeof logDebug === 'function') await logDebug('AI_REQ', tier.toUpperCase() + ' -> ' + model + ' (try ' + (attempt + 1) + ')');
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          contents: [{ parts }],
+          contents: Array.of({ parts }),
           generationConfig: { temperature: 0.2, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) }
         })
       });
+      const elapsed = Date.now() - t0;
       if (res.ok) {
         const json = await res.json();
         await recordTokenUsage(tier, json.usageMetadata);
-        const text = (json.candidates && json.candidates[0] && json.candidates[0].content && json.candidates[0].content.parts && json.candidates[0].content.parts[0] && json.candidates[0].content.parts[0].text) || '';
+        if (typeof logDebug === 'function') await logDebug('AI_OK', model + ' HTTP 200 in ' + elapsed + 'ms', json.usageMetadata || {});
+        const text = (json.candidates && json.candidates.at(0) && json.candidates.at(0).content && json.candidates.at(0).content.parts && json.candidates.at(0).content.parts.at(0) && json.candidates.at(0).content.parts.at(0).text) || '';
         return jsonMode ? JSON.parse(text) : text;
       }
       const errText = await res.text();
+      if (typeof logDebug === 'function') await logDebug('AI_ERR', model + ' HTTP ' + res.status + ' in ' + elapsed + 'ms', errText.slice(0, 160));
       if (res.status === 429) {
         const isDailyQuota = /per_day|daily|quota exceeded/i.test(errText) && !/per_minute/i.test(errText);
-        if (!isDailyQuota && attempt === 0) { await sleepMs(4500); continue; }
+        if (!isDailyQuota && attempt === 0) {
+          if (typeof logDebug === 'function') await logDebug('AI_WAIT', '429 RPM limit — sleeping 4500ms before retry');
+          await sleepMs(4500);
+          continue;
+        }
         const rateErr = new Error('RATE_LIMIT_429: Google AI quota reached.');
         rateErr.isRateLimit = true;
         throw rateErr;
       }
       if (res.status === 503 || res.status === 500 || res.status === 502) {
         lastError = new Error('Google AI servers temporarily busy (' + res.status + ').');
-        if (attempt === 0) { await sleepMs(2500); continue; }
+        if (attempt === 0) {
+          if (typeof logDebug === 'function') await logDebug('AI_WAIT', res.status + ' busy — sleeping 2500ms before retry');
+          await sleepMs(2500);
+          continue;
+        }
         break;
       }
       lastError = new Error('Gemini API Error (' + res.status + '): ' + errText.slice(0, 140));
@@ -108,18 +121,21 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
   throw lastError;
 }
 
-async function callGemini({ prompt, images = [], jsonMode = true, forcePaid = false }) {
+async function callGemini({ prompt, images = new Array(), jsonMode = true, forcePaid = false }) {
   const { freeKey, paidKey, isPaidDefault } = await getActiveApiRoutingState();
   if (!freeKey && !paidKey) {
     throw new Error('Missing Google AI API key. Tap the Settings gear (top right) to add your key.');
   }
-  const parts = [{ text: prompt }];
+  const parts = Array.of({ text: prompt });
   for (const dataUrl of images) {
     if (!dataUrl) continue;
-    const [meta, b64] = dataUrl.split(',');
+    const splitIdx = dataUrl.indexOf(',');
+    const meta = dataUrl.slice(0, splitIdx);
+    const b64 = dataUrl.slice(splitIdx + 1);
     const mimeMatch = meta.match(/:(.*?);/);
-    parts.push({ inline_data: { mime_type: mimeMatch ? mimeMatch[1] : 'image/jpeg', data: b64 } });
+    parts.push({ inline_data: { mime_type: mimeMatch ? mimeMatch.at(1) : 'image/jpeg', data: b64 } });
   }
+  if (typeof logDebug === 'function') await logDebug('AI_ROUTE', 'Images: ' + (parts.length - 1) + ' | forcePaid=' + forcePaid + ' | isPaidDefault=' + isPaidDefault);
   if (paidKey && (forcePaid || isPaidDefault)) {
     return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
   }
@@ -129,6 +145,7 @@ async function callGemini({ prompt, images = [], jsonMode = true, forcePaid = fa
     if (err.isRateLimit && paidKey) {
       const { nextResetIso } = getPacificCycleInfo();
       await setSetting('paidFallbackActiveUntil', nextResetIso);
+      if (typeof logDebug === 'function') await logDebug('AI_FALLBACK', 'Free 429 tripped — sticky-switched to Paid until ' + nextResetIso);
       if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
       return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
     }
@@ -177,6 +194,8 @@ async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subject
     '  "category": "coin | banknote | set | carded | pnc | trade_coin",',
     '  "isCommemorative": true,',
     '  "isProof": false,',
+    '  "serialNumber": "Banknote serial number & prefix if banknote, else empty string",',
+    '  "signatures": "Banknote signatory names if banknote e.g. Coombs / Wilson, else empty string",',
     '  "faceValueAud": 0.0,',
     '  "country": "Australia or country name",',
     '  "denomination": "e.g. 50c, $1, Penny, Florin, Sovereign, 4 Ducat",',
