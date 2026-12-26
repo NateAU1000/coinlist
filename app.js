@@ -2893,7 +2893,7 @@ async function openSettingsModal() {
           text: await getDebugLogText()
         })
       ))
-    )
+    ))
   );
 }
 
