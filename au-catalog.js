@@ -479,7 +479,7 @@ function buildStarterAuCatalogArray() {
   );
   for (const hs of hsMints) {
     const code = hs.m.slice(hs.m.indexOf('(') + 1, hs.m.indexOf(')'));
-    preExtra.push({ denomination: 'Half Sovereign', year: hs.y, mintmark: hs.m, label: hs.y + '-' + code + ' Australian Gold Half Sovereign', shortLabel: hs.y + '-' + code + ' Half Sov', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: hs.p });
+    preExtra.push({ denomination: 'Half Sovereign', year: hs.y, mintmark: hs.m, label: hs.y + '-' + code + ' Australian Gold Half Sovereign', shortLabel: hs.y + '-' + code + ' Half Sov', entryType: 'mintmark', isDistinctDesign: false, defaultPriceAud: hs.p });
   }
 
   const skipMelb = new Set('1927 1928'.split(' ').map(Number));
@@ -491,7 +491,7 @@ function buildStarterAuCatalogArray() {
     for (const m of mints) {
       const code = m.slice(m.indexOf('(') + 1, m.indexOf(')'));
       const isKey = (y === 1920 && code === 'S') || (y === 1929 && code === 'M') || (y === 1930 && code === 'M') || (y === 1930 && code === 'P') || (y === 1931 && code === 'P');
-      preExtra.push({ denomination: 'Sovereign', year: y, mintmark: m, label: y + '-' + code + ' Australian Gold Sovereign', shortLabel: y + '-' + code + ' Sovereign', entryType: 'mintmark', isDistinctDesign: true, defaultPriceAud: isKey ? 2800 : 1150 });
+      preExtra.push({ denomination: 'Sovereign', year: y, mintmark: m, label: y + '-' + code + ' Australian Gold Sovereign', shortLabel: y + '-' + code + ' Sovereign', entryType: 'mintmark', isDistinctDesign: false, defaultPriceAud: isKey ? 2800 : 1150 });
     }
   }
 
