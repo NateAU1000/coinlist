@@ -80,15 +80,25 @@ async function ensurePersistentStorage() {
 }
 ensurePersistentStorage();
 
+function normalizeStandardCountry(countryStr) {
+  const raw = String(countryStr || '').trim();
+  if (!raw) return 'Australia';
+  const low = raw.toLowerCase();
+  if (low === 'usa' || low === 'u.s.a.' || low === 'u.s.' || low === 'united states' || low === 'united states of america' || low === 'american') return 'US';
+  if (low === 'united kingdom' || low === 'great britain' || low === 'britain' || low === 'england' || low === 'british' || low === 'u.k.') return 'UK';
+  return raw;
+}
+
 function normalizeItemStrikeAndTags(obj) {
   const isProof = Boolean(obj.isProof || /^PR\b|^PF\b|PROOF/i.test(String(obj.grade || '')));
   const isSetItem = Boolean(obj.isSetItem || obj.category === 'set');
   const isCarded = Boolean(obj.isCarded || obj.category === 'carded');
-  const tagSet = new Set(Array.isArray(obj.tags) ? obj.tags.filter(Boolean) : []);
+  const tagSet = new Set(Array.isArray(obj.tags) ? obj.tags.filter(Boolean) : new Array());
   tagSet.delete('Proof');
   tagSet.delete('Set');
   tagSet.delete('Carded');
-  return { ...obj, isProof, isSetItem, isCarded, tags: Array.from(tagSet) };
+  const country = normalizeStandardCountry(obj.country);
+  return { ...obj, country, isProof, isSetItem, isCarded, tags: Array.from(tagSet) };
 }
 
 async function saveCollectionItem(data) {
@@ -135,8 +145,9 @@ function serializeItemRow(item) {
     mintmarkGuide: JSON.stringify(item.mintmarkGuide || null),
     checklistKey: item.checklistKey || '', isSetItem: item.isSetItem ? 'true' : 'false',
     subItems: JSON.stringify(item.subItems || []), listThumbnailOverride: item.listThumbnailOverride ?? '',
-    storageLocation: item.storageLocation || '', tags: JSON.stringify(item.tags || []),
-    specialDetails: item.specialDetails || '', notes: item.notes || '',
+    storageLocation: item.storageLocation || '', tags: JSON.stringify(item.tags || new Array()),
+    specialDetails: item.specialDetails || '', aiNotes: item.aiNotes || '',
+    originalAiIdentification: item.originalAiIdentification || '', notes: item.notes || '',
     isSold: item.isSold ? 'true' : 'false', isUnprocessed: item.isUnprocessed ? 'true' : 'false',
     needsRegrade: item.needsRegrade ? 'true' : 'false', version: item.version || 1,
     updatedAt: item.updatedAt || new Date().toISOString(), createdAt: item.createdAt || new Date().toISOString(),
@@ -165,7 +176,8 @@ function hydrateItemFromRow(row, local, frontImage, backImage, extraImages) {
     subItems: JSON.parse(row.subItems || '[]'),
     listThumbnailOverride: row.listThumbnailOverride === '' ? '' : (isNaN(Number(row.listThumbnailOverride)) ? row.listThumbnailOverride : Number(row.listThumbnailOverride)),
     storageLocation: row.storageLocation || '', tags: JSON.parse(row.tags || '[]'),
-    specialDetails: row.specialDetails || '', notes: row.notes || '',
+    specialDetails: row.specialDetails || '', aiNotes: row.aiNotes || '',
+    originalAiIdentification: row.originalAiIdentification || '', notes: row.notes || '',
     isSold: row.isSold === 'true', isUnprocessed: row.isUnprocessed === 'true',
     needsRegrade: row.needsRegrade === 'true', version: Number(row.version) || 1,
     updatedAt: row.updatedAt || new Date().toISOString(), createdAt: row.createdAt || new Date().toISOString(),
