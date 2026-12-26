@@ -1,4 +1,4 @@
-// cropper.js — Hole-Safe Center-Outward Auto-Crop, Rotation & Pinch Photo Inspector
+// cropper.js — Outermost-Rim Auto-Crop, Rotation & Pinch/Crop Photo Inspector
 
 function fileToDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -25,10 +25,7 @@ function computeTargetDimensions(w, h, resolutionTier) {
   const longEdge = Math.max(w, h);
   if (longEdge <= maxLongEdge) return { width: w, height: h };
   const scale = maxLongEdge / longEdge;
-  return {
-    width: Math.round(w * scale),
-    height: Math.round(h * scale)
-  };
+  return { width: Math.round(w * scale), height: Math.round(h * scale) };
 }
 
 function detectSubjectBounds(img, shape = 'coin') {
@@ -166,36 +163,6 @@ function detectSubjectBounds(img, shape = 'coin') {
     h
   };
 }
-
-  const corners = [pxAt(4, 4), pxAt(size - 5, 4), pxAt(4, size - 5), pxAt(size - 5, size - 5)];
-  const bg = corners.reduce((acc, v) => [acc[0] + v[0] / 4, acc[1] + v[1] / 4, acc[2] + v[2] / 4], [0, 0, 0]);
-  let minX = size, minY = size, maxX = 0, maxY = 0, count = 0;
-  for (let y = 6; y < size - 6; y++) {
-    for (let x = 6; x < size - 6; x++) {
-      const [r, g, b] = pxAt(x, y);
-      if (Math.hypot(r - bg[0], g - bg[1], b - bg[2]) > 38) {
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-        count++;
-      }
-    }
-  }
-  const scaleX = img.width / size;
-  const scaleY = img.height / size;
-  if (count < 80) return { x: img.width * 0.08, y: img.height * 0.18, w: img.width * 0.84, h: img.height * 0.64 };
-  const w = Math.min(img.width, (maxX - minX) * scaleX * 1.04);
-  const h = Math.min(img.height, (maxY - minY) * scaleY * 1.04);
-  const cx = ((minX + maxX) / 2) * scaleX;
-  const cy = ((minY + maxY) / 2) * scaleY;
-  return {
-    x: Math.min(Math.max(cx - w / 2, 0), img.width - w),
-    y: Math.min(Math.max(cy - h / 2, 0), img.height - h),
-    w,
-    h
-  };
-}
 function renderCropFromBounds(img, bounds, shape = 'coin', resolutionTier = 'coin') {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');
@@ -283,15 +250,15 @@ function openInteractiveCropper(dataUrl, initialShape = 'coin', resolutionTier =
     const topBar = el('div', {
       className: 'flex items-center justify-between px-4 py-3 bg-slate-900 text-white border-b border-slate-800',
       style: 'padding-top: calc(env(safe-area-inset-top) + 8px);'
-    }, [
+    }, Array.of(
       el('button', { id: 'crop-cancel', className: 'text-sm text-slate-300 font-medium px-2 py-1', text: 'Cancel' }),
       el('span', { className: 'text-sm font-semibold', text: 'Adjust Crop & Angle' }),
       el('button', { id: 'crop-save', className: 'text-sm text-amber-400 font-bold px-2 py-1', text: 'Done' })
-    ]);
+    ));
 
-    const canvasWrap = el('div', { className: 'flex-1 flex items-center justify-center p-3 overflow-hidden relative select-none' }, [
+    const canvasWrap = el('div', { className: 'flex-1 flex items-center justify-center p-3 overflow-hidden relative select-none' }, Array.of(
       el('canvas', { id: 'crop-canvas', className: 'max-w-full max-h-full rounded-xl shadow-lg touch-none' })
-    ]);
+    ));
 
     const rotVal = el('span', { id: 'crop-rot-val', className: 'text-xs font-mono text-amber-300 w-10 text-right', text: '0°' });
     const rotSlider = el('input', { id: 'crop-rot', type: 'range', min: '-45', max: '45', step: '1', value: '0', className: 'flex-1 accent-amber-400' });
@@ -299,20 +266,20 @@ function openInteractiveCropper(dataUrl, initialShape = 'coin', resolutionTier =
     const controlsBar = el('div', {
       className: 'bg-slate-900 border-t border-slate-800 px-4 py-3 space-y-2.5 text-white',
       style: 'padding-bottom: calc(env(safe-area-inset-bottom) + 12px);'
-    }, [
-      el('div', { className: 'flex items-center justify-between gap-2' }, [
-        el('div', { className: 'flex bg-slate-800 rounded-lg p-0.5 text-xs' }, [
+    }, Array.of(
+      el('div', { className: 'flex items-center justify-between gap-2' }, Array.of(
+        el('div', { className: 'flex bg-slate-800 rounded-lg p-0.5 text-xs' }, Array.of(
           el('button', { id: 'shape-coin', className: 'px-3 py-1 rounded-md font-semibold ' + (mode === 'coin' ? 'bg-amber-400 text-slate-950' : 'text-slate-300'), text: '⭕ Circle' }),
           el('button', { id: 'shape-rect', className: 'px-3 py-1 rounded-md font-semibold ' + (mode === 'rect' ? 'bg-amber-400 text-slate-950' : 'text-slate-300'), text: '▭ Rectangle' })
-        ]),
+        )),
         el('button', { id: 'crop-rot-90', className: 'px-3 py-1 bg-slate-800 border border-slate-700 rounded-lg text-xs font-medium', text: '↻ 90°' })
-      ]),
-      el('div', { className: 'flex items-center gap-3' }, [
+      )),
+      el('div', { className: 'flex items-center gap-3' }, Array.of(
         el('span', { className: 'text-xs text-slate-400 w-14', text: 'Rotate' }),
         rotSlider,
         rotVal
-      ])
-    ]);
+      ))
+    ));
 
     modal.replaceChildren(topBar, canvasWrap, controlsBar);
     loadImage(dataUrl).then((baseImg) => {
@@ -451,7 +418,6 @@ function openInteractiveCropper(dataUrl, initialShape = 'coin', resolutionTier =
     });
   });
 }
-
 function openPhotoInspector(imageSrc, caption = '', onCropDone = null) {
   if (!imageSrc) return;
   const modal = document.getElementById('lightbox-modal');
@@ -486,7 +452,7 @@ function openPhotoInspector(imageSrc, caption = '', onCropDone = null) {
   const stage = el('div', {
     id: 'lb-stage',
     className: 'flex-1 relative overflow-hidden flex items-center justify-center bg-[#2C313A] touch-none'
-  }, [imgEl]);
+  }, Array.of(imgEl));
 
   const slider = el('input', { id: 'lb-slider', type: 'range', min: '100', max: '400', value: '100', className: 'flex-1 accent-amber-400' });
   const pctLabel = el('span', { id: 'lb-pct', className: 'text-xs font-mono text-amber-300 w-10 text-right', text: '1.0x' });
@@ -494,35 +460,17 @@ function openPhotoInspector(imageSrc, caption = '', onCropDone = null) {
   const bottomBar = el('div', {
     className: 'bg-slate-900/90 border-t border-slate-800 px-4 py-3 flex items-center gap-3 text-white z-10',
     style: 'padding-bottom: calc(env(safe-area-inset-bottom) + 10px);'
-  }, [el('span', { className: 'text-xs text-slate-400', text: 'Zoom' }), slider, pctLabel]);
+  }, Array.of(el('span', { className: 'text-xs text-slate-400', text: 'Zoom' }), slider, pctLabel));
 
   modal.replaceChildren(topBar, stage, bottomBar);
 
-  let scale = 1;
-  let tx = 0;
-  let ty = 0;
-
+  let scale = 1, tx = 0, ty = 0;
   const clampPan = () => {
-    const sw = stage.clientWidth;
-    const sh = stage.clientHeight;
-    const bw = imgEl.offsetWidth;
-    const bh = imgEl.offsetHeight;
-    const scaledW = bw * scale;
-    const scaledH = bh * scale;
-
-    if (scaledW <= sw) {
-      tx = (sw - scaledW) / 2;
-    } else {
-      tx = Math.min(0, Math.max(sw - scaledW, tx));
-    }
-
-    if (scaledH <= sh) {
-      ty = (sh - scaledH) / 2;
-    } else {
-      ty = Math.min(0, Math.max(sh - scaledH, ty));
-    }
+    const sw = stage.clientWidth, sh = stage.clientHeight;
+    const scaledW = imgEl.offsetWidth * scale, scaledH = imgEl.offsetHeight * scale;
+    tx = scaledW <= sw ? (sw - scaledW) / 2 : Math.min(0, Math.max(sw - scaledW, tx));
+    ty = scaledH <= sh ? (sh - scaledH) / 2 : Math.min(0, Math.max(sh - scaledH, ty));
   };
-
   const applyTransform = () => {
     clampPan();
     imgEl.style.position = 'absolute';
@@ -532,7 +480,6 @@ function openPhotoInspector(imageSrc, caption = '', onCropDone = null) {
     slider.value = String(Math.round(scale * 100));
     pctLabel.textContent = scale.toFixed(1) + 'x';
   };
-
   const zoomAround = (newScale, focalX, focalY) => {
     const clamped = Math.min(4, Math.max(1, newScale));
     const ratio = clamped / scale;
@@ -541,42 +488,33 @@ function openPhotoInspector(imageSrc, caption = '', onCropDone = null) {
     scale = clamped;
     applyTransform();
   };
+  imgEl.onload = () => { scale = 1; applyTransform(); };
 
-  imgEl.onload = () => {
-    scale = 1;
-    applyTransform();
-  };
-
-  let pinchStartDist = 0;
-  let pinchStartScale = 1;
-  let pinchMidX = 0;
-  let pinchMidY = 0;
-  let panStartX = 0;
-  let panStartY = 0;
-  let isPanning = false;
-  let lastTapTime = 0;
+  let pinchStartDist = 0, pinchStartScale = 1, pinchMidX = 0, pinchMidY = 0;
+  let panStartX = 0, panStartY = 0, isPanning = false, lastTapTime = 0;
 
   stage.addEventListener('touchstart', (e) => {
     const rect = stage.getBoundingClientRect();
     if (e.touches.length === 2) {
       isPanning = false;
-      pinchStartDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+      const t0 = e.touches.item(0);
+      const t1 = e.touches.item(1);
+      pinchStartDist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
       pinchStartScale = scale;
-      pinchMidX = ((e.touches[0].clientX + e.touches[1].clientX) / 2) - rect.left;
-      pinchMidY = ((e.touches[0].clientY + e.touches[1].clientY) / 2) - rect.top;
+      pinchMidX = ((t0.clientX + t1.clientX) / 2) - rect.left;
+      pinchMidY = ((t0.clientY + t1.clientY) / 2) - rect.top;
     } else if (e.touches.length === 1) {
+      const t0 = e.touches.item(0);
       const now = Date.now();
       if (now - lastTapTime < 280) {
-        const fx = e.touches[0].clientX - rect.left;
-        const fy = e.touches[0].clientY - rect.top;
-        zoomAround(scale < 1.5 ? 2.2 : 1, fx, fy);
+        zoomAround(scale < 1.5 ? 2.2 : 1, t0.clientX - rect.left, t0.clientY - rect.top);
         lastTapTime = 0;
         return;
       }
       lastTapTime = now;
       isPanning = true;
-      panStartX = e.touches[0].clientX - tx;
-      panStartY = e.touches[0].clientY - ty;
+      panStartX = t0.clientX - tx;
+      panStartY = t0.clientY - ty;
     }
   }, { passive: true });
 
@@ -584,30 +522,27 @@ function openPhotoInspector(imageSrc, caption = '', onCropDone = null) {
     e.preventDefault();
     const rect = stage.getBoundingClientRect();
     if (e.touches.length === 2 && pinchStartDist > 0) {
-      const dist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
-      const curMidX = ((e.touches[0].clientX + e.touches[1].clientX) / 2) - rect.left;
-      const curMidY = ((e.touches[0].clientY + e.touches[1].clientY) / 2) - rect.top;
-      const targetScale = pinchStartScale * (dist / Math.max(10, pinchStartDist));
-      zoomAround(targetScale, pinchMidX, pinchMidY);
+      const t0 = e.touches.item(0);
+      const t1 = e.touches.item(1);
+      const dist = Math.hypot(t0.clientX - t1.clientX, t0.clientY - t1.clientY);
+      const curMidX = ((t0.clientX + t1.clientX) / 2) - rect.left;
+      const curMidY = ((t0.clientY + t1.clientY) / 2) - rect.top;
+      zoomAround(pinchStartScale * (dist / Math.max(10, pinchStartDist)), pinchMidX, pinchMidY);
       tx += curMidX - pinchMidX;
       ty += curMidY - pinchMidY;
       pinchMidX = curMidX;
       pinchMidY = curMidY;
       applyTransform();
     } else if (e.touches.length === 1 && isPanning && scale > 1.01) {
-      tx = e.touches[0].clientX - panStartX;
-      ty = e.touches[0].clientY - panStartY;
+      const t0 = e.touches.item(0);
+      tx = t0.clientX - panStartX;
+      ty = t0.clientY - panStartY;
       applyTransform();
     }
   }, { passive: false });
 
-  stage.addEventListener('touchend', () => {
-    pinchStartDist = 0;
-    isPanning = false;
-  });
-
+  stage.addEventListener('touchend', () => { pinchStartDist = 0; isPanning = false; });
   slider.oninput = () => zoomAround(Number(slider.value) / 100, stage.clientWidth / 2, stage.clientHeight / 2);
   document.getElementById('lb-zoom-toggle').onclick = () => zoomAround(scale < 1.5 ? 2.0 : 1.0, stage.clientWidth / 2, stage.clientHeight / 2);
   document.getElementById('lb-close').onclick = () => { modal.classList.add('hidden'); modal.replaceChildren(); };
 }
-
