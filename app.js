@@ -2893,9 +2893,10 @@ async function openSettingsModal() {
           text: await getDebugLogText()
         })
       ))
-    ))
+    )
   );
 }
+
 
 function closeSettingsModal() {
   const modal = document.getElementById('settings-modal');
