@@ -447,6 +447,14 @@ async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideH
     }
   }
 
+  const origSummary = [
+    'Title: ' + (ai.title || 'Unidentified Item'),
+    'Country: ' + (ai.country || 'Australia') + ' | Year: ' + (ai.year || 'N/A') + ' | Denom: ' + (ai.denomination || 'N/A'),
+    'Grade: ' + (ai.grade || 'N/A') + ' | Metal: ' + (ai.metal || 'N/A') + ' (' + (Number(ai.fineWeightOz) || 0) + ' oz)',
+    'Mintmark: ' + (ai.mintmark || 'None') + ' | Est. Value: ' + formatMoney(ai.valueAud),
+    ai.notes ? 'AI Summary: ' + ai.notes : ''
+  ].filter(Boolean).join('\n');
+
   return {
     batchId,
     isUnprocessed: false,
@@ -474,11 +482,13 @@ async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideH
     bullionAud: Number(ai.bullionAud) || 0,
     valueAud: Number(ai.valueAud) || 0,
     checklistKey: ai.checklistKey || '',
-    subItems: ai.subItems || [],
-    pendingErrors: ai.pendingErrors || [],
-    confirmedErrors: [],
-    dismissedErrors: [],
+    subItems: ai.subItems || new Array(),
+    pendingErrors: ai.pendingErrors || new Array(),
+    confirmedErrors: new Array(),
+    dismissedErrors: new Array(),
     specialDetails: overrideHints || '',
+    aiNotes: '',
+    originalAiIdentification: origSummary,
     storageLocation: '',
     notes: ai.notes || '',
     frontImage: rotatedFront,
@@ -1208,7 +1218,9 @@ async function processUnprocessedQueueWithAI() {
       await saveCollectionItem({
         ...item,
         ...res,
-        confirmedErrors: item.confirmedErrors || [],
+        aiNotes: item.aiNotes || '',
+        originalAiIdentification: item.originalAiIdentification || res.originalAiIdentification || '',
+        confirmedErrors: item.confirmedErrors || new Array(),
         storageLocation: item.storageLocation || '',
         specialDetails: item.specialDetails || '',
         isUnprocessed: false,
@@ -1423,14 +1435,22 @@ async function renderItemDetailView(uuid) {
           el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, [el('span', { className: 'text-[10px] text-slate-400 block', text: 'Mintage' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.mintage || 'Unknown' })]),
           el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, [el('span', { className: 'text-[10px] text-slate-400 block', text: 'Rarity' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.rarity || 'Common' })])
         ]),
-        el('button', {
-          className: 'w-full py-2.5 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.99] transition',
-          text: aiBtnLabel,
-          onclick: () => runUnifiedRegradeAndReprice(item.uuid)
-        })
+        el('div', { className: 'grid grid-cols-3 gap-2' }, Array.of(
+          el('button', {
+            className: 'py-2.5 px-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold flex items-center justify-center gap-1 active:scale-[0.99] transition',
+            text: '✏️ Edit Details',
+            onclick: () => pushView({ screen: 'editItemDetails', uuid: item.uuid })
+          }),
+          el('button', {
+            className: 'col-span-2 py-2.5 px-2 rounded-xl bg-slate-900 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-xs active:scale-[0.99] transition',
+            text: aiBtnLabel,
+            onclick: () => runUnifiedRegradeAndReprice(item.uuid)
+          })
+        ))
       ])
     );
   }
+
   if (!item.isUnprocessed && !item.mintmarkVerified && (!item.mintmark || item.mintmark === 'Unknown') && item.mintmarkGuide) {
     const mmOpts = (item.mintmarkGuide.options || []).map((opt) =>
       el('button', {
@@ -1620,6 +1640,192 @@ async function saveEditedItemPhotosAndReturn() {
   APP_STATE.currentCapture = { front: '', back: '', extras: [] };
   APP_STATE.activeSlot = 'front';
   popView();
+}
+async function renderEditItemDetailsView(uuid) {
+  const item = await db.items.where('uuid').equals(uuid).first();
+  if (!item) return el('div', { className: 'bg-white rounded-2xl p-6 text-center text-xs text-slate-500', text: 'Item not found.' });
+
+  const origAiText = item.originalAiIdentification || Array.of(
+    'Title: ' + (item.title || 'N/A'),
+    'Country: ' + (item.country || 'N/A') + ' | Year: ' + (item.year || 'N/A') + ' | Denom: ' + (item.denomination || 'N/A'),
+    'Grade: ' + (item.grade || 'N/A') + ' | Metal: ' + (item.metal || 'N/A') + ' (' + (Number(item.fineWeightOz) || 0) + ' oz)',
+    'Mintmark: ' + (item.mintmark || 'None') + ' | Value: ' + formatMoney(item.valueAud)
+  ).join('\n');
+
+  const draft = {
+    title: item.title || '',
+    category: item.category || 'coin',
+    country: item.country || 'Australia',
+    year: String(item.year || ''),
+    denomination: item.denomination || '',
+    grade: item.grade || '',
+    mintmark: item.mintmark || '',
+    mintmarkVerified: Boolean(item.mintmarkVerified),
+    metal: item.metal || '',
+    fineWeightOz: String(item.fineWeightOz || 0),
+    mintage: item.mintage || '',
+    rarity: item.rarity || 'Common',
+    valueAud: String(Number(item.valueAud) || 0),
+    bullionAud: String(Number(item.bullionAud) || 0),
+    faceValueAud: String(Number(item.faceValueAud) || 0),
+    isProof: Boolean(item.isProof),
+    isCarded: item.category === 'carded' || Boolean(item.isCarded),
+    isSetItem: item.category === 'set' || Boolean(item.isSetItem),
+    isCommemorative: Boolean(item.isCommemorative),
+    notes: item.notes || '',
+    aiNotes: item.aiNotes || ''
+  };
+  let aiNotesManuallyEdited = false;
+
+  const mkInput = (key, type = 'text', placeholder = '') => el('input', {
+    type,
+    value: draft[key],
+    placeholder,
+    className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-500',
+    oninput: (e) => { draft[key] = e.target.value; }
+  });
+  const catSelect = el('select', {
+    className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-900',
+    onchange: (e) => {
+      draft.category = e.target.value;
+      if (draft.category === 'carded') { draft.isCarded = true; draft.isSetItem = false; }
+      else if (draft.category === 'set') { draft.isSetItem = true; draft.isCarded = false; }
+    }
+  }, Array.of(
+    { v: 'coin', l: 'Coin' }, { v: 'carded', l: 'Carded Coin' }, { v: 'set', l: 'Set' },
+    { v: 'trade_coin', l: 'Trade Coin' }, { v: 'pnc', l: 'PNC' }, { v: 'banknote', l: 'Banknote' }
+  ).map((o) => el('option', { value: o.v, selected: draft.category === o.v, text: o.l })));
+
+  const raritySelect = el('select', {
+    className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-900',
+    onchange: (e) => { draft.rarity = e.target.value; }
+  }, 'Common,Scarce,Rare,Key Date'.split(',').map((r) => el('option', { value: r, selected: draft.rarity === r, text: r })));
+
+  const notesArea = el('textarea', {
+    rows: 2,
+    placeholder: 'Public item description / historical notes...',
+    className: 'w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-900 focus:outline-none focus:border-blue-500',
+    text: draft.notes,
+    oninput: (e) => { draft.notes = e.target.value; }
+  });
+
+  const aiNotesArea = el('textarea', {
+    rows: 3,
+    placeholder: 'Automatically records only the newest values whenever you edit fields above...',
+    className: 'w-full bg-amber-50/70 border border-amber-300 rounded-xl p-2.5 text-xs font-medium text-slate-900 focus:outline-none focus:border-amber-500',
+    text: draft.aiNotes,
+    oninput: (e) => { draft.aiNotes = e.target.value; aiNotesManuallyEdited = true; }
+  });
+
+  const origAiArea = el('textarea', {
+    rows: 4,
+    readonly: true,
+    disabled: true,
+    className: 'w-full bg-slate-100 border border-slate-200 rounded-xl p-2.5 text-[11px] font-mono text-slate-600 select-text cursor-not-allowed',
+    text: origAiText
+  });
+
+  const mkCheck = (key, label) => el('label', { className: 'flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs font-semibold text-slate-800 cursor-pointer' }, Array.of(
+    el('input', { type: 'checkbox', checked: draft[key], className: 'accent-slate-900 w-4 h-4', onchange: (e) => { draft[key] = e.target.checked; } }),
+    el('span', { text: label })
+  ));
+  const saveEdits = async () => {
+    const normCountry = normalizeStandardCountry(draft.country);
+    const changes = new Array();
+    if (draft.title.trim() !== (item.title || '')) changes.push('Title: ' + draft.title.trim());
+    if (draft.category !== (item.category || 'coin')) changes.push('Category: ' + draft.category);
+    if (normCountry !== (item.country || '')) changes.push('Country: ' + normCountry);
+    if (draft.year.trim() !== String(item.year || '')) changes.push('Year: ' + draft.year.trim());
+    if (draft.denomination.trim() !== (item.denomination || '')) changes.push('Denomination: ' + draft.denomination.trim());
+    if (draft.grade.trim() !== (item.grade || '')) changes.push('Grade: ' + draft.grade.trim());
+    if (draft.mintmark.trim() !== (item.mintmark || '')) changes.push('Mintmark: ' + (draft.mintmark.trim() || 'None'));
+    if (draft.metal.trim() !== (item.metal || '')) changes.push('Metal: ' + draft.metal.trim());
+    if (Number(draft.fineWeightOz) !== (Number(item.fineWeightOz) || 0)) changes.push('Fine Weight: ' + (Number(draft.fineWeightOz) || 0) + ' oz');
+    if (draft.mintage.trim() !== (item.mintage || '')) changes.push('Mintage: ' + draft.mintage.trim());
+    if (draft.rarity !== (item.rarity || 'Common')) changes.push('Rarity: ' + draft.rarity);
+    if (Number(draft.valueAud) !== (Number(item.valueAud) || 0)) changes.push('Value AUD: $' + (Number(draft.valueAud) || 0));
+    if (Number(draft.bullionAud) !== (Number(item.bullionAud) || 0)) changes.push('Bullion AUD: $' + (Number(draft.bullionAud) || 0));
+    if (Number(draft.faceValueAud) !== (Number(item.faceValueAud) || 0)) changes.push('Face Value AUD: $' + (Number(draft.faceValueAud) || 0));
+    if (draft.isProof !== Boolean(item.isProof)) changes.push('Proof: ' + (draft.isProof ? 'Yes' : 'No'));
+    if (draft.isCarded !== Boolean(item.category === 'carded' || item.isCarded)) changes.push('Carded: ' + (draft.isCarded ? 'Yes' : 'No'));
+    if (draft.isSetItem !== Boolean(item.category === 'set' || item.isSetItem)) changes.push('Set: ' + (draft.isSetItem ? 'Yes' : 'No'));
+    if (draft.isCommemorative !== Boolean(item.isCommemorative)) changes.push('Commemorative: ' + (draft.isCommemorative ? 'Yes' : 'No'));
+    if (draft.notes.trim() !== (item.notes || '')) changes.push('Notes: ' + draft.notes.trim());
+
+    const nextAiNotes = aiNotesManuallyEdited ? draft.aiNotes.trim() : (changes.length ? changes.join('; ') : (item.aiNotes || ''));
+    const resolvedCategory = draft.isSetItem ? 'set' : draft.isCarded ? 'carded' : (draft.category === 'set' || draft.category === 'carded' ? 'coin' : draft.category);
+
+    await saveCollectionItem({
+      ...item, title: draft.title.trim() || item.title, category: resolvedCategory, country: normCountry,
+      year: draft.year.trim(), denomination: draft.denomination.trim(), grade: draft.grade.trim(),
+      mintmark: draft.mintmark.trim() || 'None', mintmarkVerified: draft.mintmarkVerified,
+      metal: draft.metal.trim(), fineWeightOz: Number(draft.fineWeightOz) || 0,
+      mintage: draft.mintage.trim(), rarity: draft.rarity, valueAud: Number(draft.valueAud) || 0,
+      bullionAud: Number(draft.bullionAud) || 0, faceValueAud: Number(draft.faceValueAud) || 0,
+      isProof: draft.isProof, isCarded: draft.isCarded, isSetItem: draft.isSetItem,
+      isCommemorative: draft.isCommemorative, notes: draft.notes.trim(), aiNotes: nextAiNotes,
+      originalAiIdentification: origAiText, needsRegrade: changes.length > 0 ? true : item.needsRegrade
+    });
+    showToast('Saved details' + (!aiNotesManuallyEdited && changes.length ? ' & updated AI Notes' : ''));
+    popView();
+  };
+
+  return el('div', { className: 'space-y-3 pb-8' }, Array.of(
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, Array.of(
+      el('div', { className: 'flex items-center justify-between' }, Array.of(
+        el('h2', { className: 'font-extrabold text-sm text-slate-900', text: '✏️ Edit Item Details' }),
+        el('span', { className: 'text-[10px] font-semibold text-slate-400', text: 'Manual Override Mode' })
+      )),
+      el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Title ([Year] [Country] [Denom] [Theme])' }), mkInput('title', 'text', 'e.g. 2024 Australia $1'))),
+      el('div', { className: 'grid grid-cols-2 gap-2' }, Array.of(
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Category' }), catSelect)),
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Country (US / UK / Australia)' }), mkInput('country')))
+      )),
+      el('div', { className: 'grid grid-cols-3 gap-2' }, Array.of(
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Year' }), mkInput('year'))),
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Denomination' }), mkInput('denomination'))),
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Grade' }), mkInput('grade')))
+      )),
+      el('div', { className: 'grid grid-cols-2 gap-2' }, Array.of(
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Metal (e.g. Gold .917)' }), mkInput('metal'))),
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Fine Weight (troy oz)' }), mkInput('fineWeightOz', 'number')))
+      )),
+      el('div', { className: 'grid grid-cols-3 gap-2' }, Array.of(
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Mintmark' }), mkInput('mintmark'))),
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Mintage' }), mkInput('mintage'))),
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Rarity' }), raritySelect))
+      )),
+      el('div', { className: 'grid grid-cols-3 gap-2' }, Array.of(
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Value (AUD)' }), mkInput('valueAud', 'number'))),
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Bullion (AUD)' }), mkInput('bullionAud', 'number'))),
+        el('label', { className: 'block' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Note Face (AUD)' }), mkInput('faceValueAud', 'number')))
+      )),
+      el('div', { className: 'grid grid-cols-2 gap-2 pt-1' }, Array.of(
+        mkCheck('isProof', 'Proof Strike'), mkCheck('isCarded', 'Carded Packaging'),
+        mkCheck('isSetItem', 'Multi-Coin Set'), mkCheck('isCommemorative', 'Commemorative'),
+        mkCheck('mintmarkVerified', 'Mintmark Verified')
+      )),
+      el('label', { className: 'block pt-1' }, Array.of(el('span', { className: 'text-[11px] font-semibold text-slate-500 block mb-1', text: 'Item Description / Public Notes' }), notesArea))
+    )),
+    el('div', { className: 'bg-white rounded-2xl border border-amber-200 p-3.5 shadow-xs space-y-2' }, Array.of(
+      el('div', { className: 'flex items-center justify-between' }, Array.of(
+        el('span', { className: 'text-xs font-bold text-amber-900', text: '🔒 Hidden AI Notes (Latest Edit Data Only)' }),
+        el('span', { className: 'text-[10px] font-semibold text-amber-700', text: 'AI Read-Only' })
+      )),
+      aiNotesArea
+    )),
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, Array.of(
+      el('div', { className: 'flex items-center justify-between' }, Array.of(
+        el('span', { className: 'text-xs font-bold text-slate-700', text: '🤖 Original AI Identification' }),
+        el('span', { className: 'text-[10px] font-semibold text-slate-400', text: 'Read-Only' })
+      )),
+      origAiArea
+    )),
+    el('div', { className: 'grid grid-cols-2 gap-2.5' }, Array.of(
+      el('button', { className: 'py-2.5 rounded-xl border border-slate-200 bg-white text-slate-700 text-xs font-bold', text: 'Cancel', onclick: popView }),
+      el('button', { className: 'py-2.5 rounded-xl bg-emerald-600 text-white text-xs font-bold shadow-xs active:opacity-90', text: '💾 Save Details', onclick: saveEdits })
+    ))
+  ));
 }
 
 async function runUnifiedRegradeAndReprice(uuid) {
@@ -2573,6 +2779,7 @@ async function renderApp() {
   if (!topView || topView.screen !== 'editItemPhotos') APP_STATE.photoEditTargetUuid = '';
   if (topView) {
     if (topView.screen === 'editItemPhotos') { container.replaceChildren(renderAddScanView()); await startLiveCamera(); return; }
+    if (topView.screen === 'editItemDetails') { container.replaceChildren(await renderEditItemDetailsView(topView.uuid)); return; }
     if (topView.screen === 'itemDetail') { container.replaceChildren(await renderItemDetailView(topView.uuid)); return; }
     if (topView.screen === 'auNeeded') { container.replaceChildren(await renderAuNeededDetailView(topView.key)); return; }
     if (topView.screen === 'auStock') { container.replaceChildren(await renderAuStockView(topView.key)); return; }
