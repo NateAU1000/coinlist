@@ -9,6 +9,7 @@
   <link rel="manifest" href="./manifest.json?v=5" />
   <title>CoinList</title>
   <script>
+    var APP_VERSION = '26';
     window.onerror = function(msg, url, line) {
       var box = document.getElementById('err-banner');
       if (box) {
@@ -95,17 +96,18 @@
   <script>
     (function() {
       var proto = 'https:' + '//';
-      var scripts = [
-        proto + ['cdn', 'tailwindcss', 'com'].join('.'),
-        proto + ['unpkg', 'com'].join('.') + '/dexie@3.2.4/dist/dexie.min.js',
-        proto + ['unpkg', 'com'].join('.') + '/jszip@3.10.1/dist/jszip.min.js',
-        proto + ['unpkg', 'com'].join('.') + '/papaparse@5.4.1/papaparse.min.js',
-        './db.js?v=26',
-        './cropper.js?v=26',
-        './ai.js?v=26',
-        './au-catalog.js?v=26',
-        './app.js?v=26'
-      ];
+      var v = '?v=' + (window.APP_VERSION || '26');
+      var scripts = Array.of(
+        proto + Array.of('cdn', 'tailwindcss', 'com').join('.'),
+        proto + Array.of('unpkg', 'com').join('.') + '/dexie@3.2.4/dist/dexie.min.js',
+        proto + Array.of('unpkg', 'com').join('.') + '/jszip@3.10.1/dist/jszip.min.js',
+        proto + Array.of('unpkg', 'com').join('.') + '/papaparse@5.4.1/papaparse.min.js',
+        './db.js' + v,
+        './cropper.js' + v,
+        './ai.js' + v,
+        './au-catalog.js' + v,
+        './app.js' + v
+      );
       function loadNext(idx) {
         if (idx >= scripts.length) {
           if (typeof renderApp === 'function') renderApp();
