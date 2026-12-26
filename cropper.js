@@ -32,7 +32,7 @@ function computeTargetDimensions(w, h, resolutionTier) {
 }
 
 function detectSubjectBounds(img, shape = 'coin') {
-  const size = 200;
+  const size = 220;
   const c = document.createElement('canvas');
   c.width = size;
   c.height = size;
@@ -44,73 +44,128 @@ function detectSubjectBounds(img, shape = 'coin') {
     const cx = Math.min(size - 1, Math.max(0, Math.round(x)));
     const cy = Math.min(size - 1, Math.max(0, Math.round(y)));
     const idx = (cy * size + cx) * 4;
-    return [data[idx], data[idx + 1], data[idx + 2]];
+    return Array.of(data[idx], data[idx + 1], data[idx + 2]);
   };
 
   const mid = size / 2;
 
   if (shape === 'coin') {
-    const bodySamples = [];
-    for (let s = 0; s < 24; s++) {
-      const ang = (s * 2 * Math.PI) / 24;
-      bodySamples.push(pxAt(mid + Math.cos(ang) * (size * 0.19), mid + Math.sin(ang) * (size * 0.19)));
+    const ringSamples = new Array();
+    for (let s = 0; s < 32; s++) {
+      const ang = (s * 2 * Math.PI) / 32;
+      ringSamples.push(pxAt(mid + Math.cos(ang) * (size * 0.22), mid + Math.sin(ang) * (size * 0.22)));
+      ringSamples.push(pxAt(mid + Math.cos(ang) * (size * 0.28), mid + Math.sin(ang) * (size * 0.28)));
     }
-    const core = bodySamples.reduce(
-      (acc, v) => [acc[0] + v[0] / bodySamples.length, acc[1] + v[1] / bodySamples.length, acc[2] + v[2] / bodySamples.length],
-      [0, 0, 0]
+    const core = ringSamples.reduce(
+      (acc, v) => Array.of(acc[0] + v[0] / ringSamples.length, acc[1] + v[1] / ringSamples.length, acc[2] + v[2] / ringSamples.length),
+      Array.of(0, 0, 0)
     );
     const coreLum = (core[0] + core[1] + core[2]) / 3;
 
-    const maxR = size * 0.47;
-    const minR = size * 0.23;
-    const spokes = 36;
-    const radii = [];
+    const bgSamples = Array.of(
+      pxAt(6, 6), pxAt(size - 7, 6), pxAt(6, size - 7), pxAt(size - 7, size - 7),
+      pxAt(mid, 5), pxAt(mid, size - 6), pxAt(5, mid), pxAt(size - 6, mid)
+    );
+    const bg = bgSamples.reduce(
+      (acc, v) => Array.of(acc[0] + v[0] / bgSamples.length, acc[1] + v[1] / bgSamples.length, acc[2] + v[2] / bgSamples.length),
+      Array.of(0, 0, 0)
+    );
+
+    const maxR = size * 0.48;
+    const minR = size * 0.28;
+    const spokes = 48;
+    const radii = new Array();
 
     for (let s = 0; s < spokes; s++) {
       const ang = (s * 2 * Math.PI) / spokes;
       const cosA = Math.cos(ang);
       const sinA = Math.sin(ang);
-      let hitR = maxR;
+      let outermostR = 0;
 
       for (let r = Math.round(minR); r <= Math.round(maxR); r += 2) {
         const [r1, g1, b1] = pxAt(mid + cosA * r, mid + sinA * r);
-        const [r2, g2, b2] = pxAt(mid + cosA * (r + 3), mid + sinA * (r + 3));
+        const [r2, g2, b2] = pxAt(mid + cosA * (r + 4), mid + sinA * (r + 4));
         const stepJump = Math.hypot(r2 - r1, g2 - g1, b2 - b1);
         const lum2 = (r2 + g2 + b2) / 3;
         const coreDiff = Math.hypot(r2 - core[0], g2 - core[1], b2 - core[2]);
-        const whiteCardboardEdge = coreLum < 165 && lum2 > 195 && coreDiff > 52;
+        const bgMatch = Math.hypot(r2 - bg[0], g2 - bg[1], b2 - bg[2]) < 34 && coreDiff > 38;
+        const whiteFlip = coreLum < 168 && lum2 > 196 && coreDiff > 50;
 
-        if (stepJump > 42 || whiteCardboardEdge) {
-          hitR = r;
-          break;
+        if ((stepJump > 46 && coreDiff > 40) || bgMatch || whiteFlip) {
+          outermostR = r + 1;
+          if (bgMatch || whiteFlip) break;
         }
       }
-      radii.push(hitR);
+      if (outermostR > 0) radii.push(outermostR);
     }
 
-    const sorted = [...radii].sort((a, b) => a - b);
-    const medR = sorted[Math.floor(sorted.length * 0.52)];
+    const sorted = radii.slice().sort((a, b) => a - b);
+    const medR = sorted.length >= 12 ? sorted[Math.floor(sorted.length * 0.55)] : size * 0.42;
 
-    let sumX = 0, sumY = 0;
+    let sumX = 0, sumY = 0, used = 0;
     for (let s = 0; s < spokes; s++) {
       const ang = (s * 2 * Math.PI) / spokes;
-      const clampedR = Math.min(medR * 1.18, Math.max(medR * 0.82, radii[s]));
-      sumX += Math.cos(ang) * clampedR;
-      sumY += Math.sin(ang) * clampedR;
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      let bestR = medR;
+      for (let r = Math.max(Math.round(minR), Math.round(medR * 0.85)); r <= Math.min(Math.round(maxR), Math.round(medR * 1.15)); r += 2) {
+        const [r1, g1, b1] = pxAt(mid + cosA * r, mid + sinA * r);
+        const [r2, g2, b2] = pxAt(mid + cosA * (r + 3), mid + sinA * (r + 3));
+        if (Math.hypot(r2 - r1, g2 - g1, b2 - b1) > 40) { bestR = r; break; }
+      }
+      sumX += cosA * bestR;
+      sumY += sinA * bestR;
+      used++;
     }
 
     const scaleX = img.width / size;
     const scaleY = img.height / size;
-    const rPx = Math.min(Math.min(img.width, img.height) * 0.49, medR * scaleX * 1.02);
-    const cxPx = (mid + (sumX / spokes) * 0.65) * scaleX;
-    const cyPx = (mid + (sumY / spokes) * 0.65) * scaleY;
+    const minPxR = Math.min(img.width, img.height) * 0.30;
+    const rPx = Math.max(minPxR, Math.min(Math.min(img.width, img.height) * 0.49, medR * scaleX * 1.02));
+    const cxPx = (mid + (sumX / Math.max(1, used)) * 0.55) * scaleX;
+    const cyPx = (mid + (sumY / Math.max(1, used)) * 0.55) * scaleY;
 
     return {
       cx: Math.min(Math.max(cxPx, rPx), img.width - rPx),
       cy: Math.min(Math.max(cyPx, rPx), img.height - rPx),
-      r: Math.max(Math.min(img.width, img.height) * 0.24, rPx)
+      r: rPx
     };
   }
+
+  const corners = Array.of(pxAt(4, 4), pxAt(size - 5, 4), pxAt(4, size - 5), pxAt(size - 5, size - 5));
+  const bg = corners.reduce((acc, v) => Array.of(acc[0] + v[0] / 4, acc[1] + v[1] / 4, acc[2] + v[2] / 4), Array.of(0, 0, 0));
+  let minX = size, minY = size, maxX = 0, maxY = 0, count = 0;
+  for (let y = 6; y < size - 6; y++) {
+    for (let x = 6; x < size - 6; x++) {
+      const [r, g, b] = pxAt(x, y);
+      if (Math.hypot(r - bg[0], g - bg[1], b - bg[2]) > 36) {
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+        count++;
+      }
+    }
+  }
+  const scaleX = img.width / size;
+  const scaleY = img.height / size;
+  if (count < 90) {
+    const isPortrait = img.height > img.width * 1.1;
+    return isPortrait
+      ? { x: img.width * 0.14, y: img.height * 0.08, w: img.width * 0.72, h: img.height * 0.84 }
+      : { x: img.width * 0.08, y: img.height * 0.18, w: img.width * 0.84, h: img.height * 0.64 };
+  }
+  const w = Math.min(img.width, (maxX - minX) * scaleX * 1.04);
+  const h = Math.min(img.height, (maxY - minY) * scaleY * 1.04);
+  const cx = ((minX + maxX) / 2) * scaleX;
+  const cy = ((minY + maxY) / 2) * scaleY;
+  return {
+    x: Math.min(Math.max(cx - w / 2, 0), img.width - w),
+    y: Math.min(Math.max(cy - h / 2, 0), img.height - h),
+    w,
+    h
+  };
+}
 
   const corners = [pxAt(4, 4), pxAt(size - 5, 4), pxAt(4, size - 5), pxAt(size - 5, size - 5)];
   const bg = corners.reduce((acc, v) => [acc[0] + v[0] / 4, acc[1] + v[1] / 4, acc[2] + v[2] / 4], [0, 0, 0]);
@@ -397,7 +452,7 @@ function openInteractiveCropper(dataUrl, initialShape = 'coin', resolutionTier =
   });
 }
 
-function openPhotoInspector(imageSrc, caption = '') {
+function openPhotoInspector(imageSrc, caption = '', onCropDone = null) {
   if (!imageSrc) return;
   const modal = document.getElementById('lightbox-modal');
   modal.classList.remove('hidden');
@@ -405,13 +460,23 @@ function openPhotoInspector(imageSrc, caption = '') {
   const topBar = el('div', {
     className: 'flex items-center justify-between px-4 py-3 bg-slate-900/90 text-white border-b border-slate-800 z-10',
     style: 'padding-top: calc(env(safe-area-inset-top) + 8px);'
-  }, [
-    el('span', { className: 'text-xs font-medium text-slate-300 truncate max-w-[220px]', text: caption || 'Photo Inspector' }),
-    el('div', { className: 'flex items-center gap-2' }, [
+  }, Array.of(
+    el('span', { className: 'text-xs font-medium text-slate-300 truncate max-w-[175px]', text: caption || 'Photo Inspector' }),
+    el('div', { className: 'flex items-center gap-1.5' }, Array.of(
+      onCropDone ? el('button', {
+        id: 'lb-crop-btn',
+        className: 'text-xs bg-blue-600 px-2.5 py-1 rounded-lg text-white font-semibold',
+        text: '✂️ Crop',
+        onclick: async () => {
+          modal.classList.add('hidden');
+          modal.replaceChildren();
+          await onCropDone();
+        }
+      }) : null,
       el('button', { id: 'lb-zoom-toggle', className: 'text-xs bg-slate-800 border border-slate-600 px-2.5 py-1 rounded-lg text-amber-300 font-semibold', text: '1.0x → 2.0x' }),
       el('button', { id: 'lb-close', className: 'text-sm font-bold text-white bg-slate-800 px-3 py-1 rounded-lg', text: 'Done' })
-    ])
-  ]);
+    ))
+  ));
 
   const imgEl = el('img', {
     id: 'lb-img',
