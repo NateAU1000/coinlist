@@ -72,6 +72,26 @@ async function setSetting(key, value) {
   await db.settings.put({ key, value });
 }
 
+async function logDebug(tag, message, meta = null) {
+  try {
+    const now = Date.now();
+    const cutoff = now - 5 * 60 * 1000;
+    const raw = await getSetting('debugLogs', new Array());
+    const recent = (Array.isArray(raw) ? raw : new Array()).filter((e) => (e && e.ts ? e.ts >= cutoff : false));
+    const stamp = new Date(now).toTimeString().slice(0, 8);
+    const detail = meta ? ' | ' + (typeof meta === 'string' ? meta : JSON.stringify(meta)) : '';
+    recent.push({ ts: now, line: '[' + stamp + '] [' + tag + '] ' + message + detail });
+    await setSetting('debugLogs', recent.slice(-150));
+  } catch (_) {}
+}
+
+async function getDebugLogText() {
+  const cutoff = Date.now() - 5 * 60 * 1000;
+  const raw = await getSetting('debugLogs', new Array());
+  const recent = (Array.isArray(raw) ? raw : new Array()).filter((e) => (e && e.ts ? e.ts >= cutoff : false));
+  return recent.length ? recent.map((e) => e.line).join('\n') : 'No debug events recorded in the last 5 minutes.';
+}
+
 async function ensurePersistentStorage() {
   if (navigator.storage && navigator.storage.persist) {
     const isPersisted = await navigator.storage.persisted();
@@ -132,6 +152,8 @@ function serializeItemRow(item) {
     isCommemorative: item.isCommemorative ? 'true' : 'false',
     isProof: item.isProof ? 'true' : 'false',
     isCarded: item.isCarded ? 'true' : 'false',
+    serialNumber: item.serialNumber || '',
+    signatures: item.signatures || '',
     faceValueAud: Number(item.faceValueAud) || 0, country: item.country || '',
     denomination: item.denomination || '', year: item.year || '', mintmark: item.mintmark || '',
     mintmarkVerified: item.mintmarkVerified ? 'true' : 'false', mintage: item.mintage || '',
@@ -160,6 +182,7 @@ function hydrateItemFromRow(row, local, frontImage, backImage, extraImages) {
     ...(local || {}), uuid: row.uuid, batchId: row.batchId || '', title: row.title || '',
     category: row.category || 'coin', isCommemorative: row.isCommemorative === 'true',
     isProof: row.isProof === 'true', isCarded: row.isCarded === 'true',
+    serialNumber: row.serialNumber || '', signatures: row.signatures || '',
     faceValueAud: Number(row.faceValueAud) || 0,
     country: row.country || '', denomination: row.denomination || '', year: row.year || '',
     mintmark: row.mintmark || '', mintmarkVerified: row.mintmarkVerified === 'true',
