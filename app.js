@@ -1530,7 +1530,7 @@ async function renderItemDetailView(uuid) {
           el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, Array.of(el('span', { className: 'text-[10px] text-slate-400 block', text: 'Rarity' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.rarity || 'Common' }))),
           item.category === 'banknote' ? el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, Array.of(el('span', { className: 'text-[10px] text-slate-400 block', text: 'Serial / Prefix' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.serialNumber || 'N/A' }))) : null,
           item.category === 'banknote' ? el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, Array.of(el('span', { className: 'text-[10px] text-slate-400 block', text: 'Signatures' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.signatures || 'N/A' }))) : null
-        )),
+        ]),
         el('div', { className: 'grid grid-cols-3 gap-2' }, Array.of(
           el('button', {
             className: 'py-2.5 px-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold flex items-center justify-center gap-1 active:scale-[0.99] transition',
