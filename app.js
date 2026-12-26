@@ -47,7 +47,8 @@ const APP_STATE = {
   scanMode: 'single',
   subjectType: 'coin',
   activeSlot: 'front',
-  currentCapture: { front: '', back: '', extras: [] },
+  currentCapture: { front: '', back: '', extras: new Array() },
+  rawCapture: { front: '', back: '', extras: new Array() },
   photoEditTargetUuid: '',
   batchQueue: [],
   noodleDenom: '50c',
@@ -107,6 +108,22 @@ function showToast(msg, duration = 3200) {
   box.classList.remove('hidden');
   clearTimeout(window._toastTimer);
   window._toastTimer = setTimeout(() => box.classList.add('hidden'), duration);
+}
+
+async function withScreenWakeLock(fn) {
+  let sentinel = null;
+  try {
+    if (navigator.wakeLock && navigator.wakeLock.request) {
+      sentinel = await navigator.wakeLock.request('screen');
+    }
+  } catch (_) {}
+  try {
+    return await fn();
+  } finally {
+    if (sentinel) {
+      try { await sentinel.release(); } catch (_) {}
+    }
+  }
 }
 
 function attachTitleTapAndSearch(node, titleText) {
@@ -350,52 +367,52 @@ async function handleCapturedRawImage(rawDataUrl) {
   }
   const shape = APP_STATE.subjectType === 'coin' ? 'coin' : 'rect';
   const tier = APP_STATE.subjectType === 'coin' ? 'coin' : 'banknote_or_set';
-  const cropped = await autoCropDataUrl(rawDataUrl, shape, tier);
+  const previewCropped = await autoCropDataUrl(rawDataUrl, shape, tier);
 
   if (APP_STATE.activeSlot === 'front') {
-    APP_STATE.currentCapture.front = cropped;
+    APP_STATE.rawCapture.front = rawDataUrl;
+    APP_STATE.currentCapture.front = previewCropped;
     APP_STATE.activeSlot = 'back';
   } else if (APP_STATE.activeSlot === 'back') {
-    APP_STATE.currentCapture.back = cropped;
+    APP_STATE.rawCapture.back = rawDataUrl;
+    APP_STATE.currentCapture.back = previewCropped;
     APP_STATE.activeSlot = 'extra_0';
   } else if (APP_STATE.activeSlot.startsWith('extra_')) {
-    const idx = Number(APP_STATE.activeSlot.split('_')[1]);
-    APP_STATE.currentCapture.extras[idx] = cropped;
+    const idx = Number(APP_STATE.activeSlot.split('_').at(1));
+    APP_STATE.rawCapture.extras[idx] = rawDataUrl;
+    APP_STATE.currentCapture.extras[idx] = previewCropped;
     if (idx + 1 < 10) APP_STATE.activeSlot = 'extra_' + (idx + 1);
   }
   renderApp();
 }
-function setSelectedSlotImage(val) {
-  if (APP_STATE.activeSlot === 'front') APP_STATE.currentCapture.front = val;
-  else if (APP_STATE.activeSlot === 'back') APP_STATE.currentCapture.back = val;
+
+function setSelectedSlotImage(val, rawVal = val) {
+  if (APP_STATE.activeSlot === 'front') { APP_STATE.currentCapture.front = val; APP_STATE.rawCapture.front = rawVal; }
+  else if (APP_STATE.activeSlot === 'back') { APP_STATE.currentCapture.back = val; APP_STATE.rawCapture.back = rawVal; }
   else if (APP_STATE.activeSlot.startsWith('extra_')) {
-    const idx = Number(APP_STATE.activeSlot.split('_')[1]);
-    if (!isNaN(idx)) APP_STATE.currentCapture.extras[idx] = val;
+    const idx = Number(APP_STATE.activeSlot.split('_').at(1));
+    if (!isNaN(idx)) { APP_STATE.currentCapture.extras[idx] = val; APP_STATE.rawCapture.extras[idx] = rawVal; }
   }
 }
-function getSelectedSlotImage() {
-  if (APP_STATE.activeSlot === 'front') return APP_STATE.currentCapture.front;
-  if (APP_STATE.activeSlot === 'back') return APP_STATE.currentCapture.back;
+
+function getSelectedSlotImage(preferRaw = false) {
+  if (APP_STATE.activeSlot === 'front') return (preferRaw && APP_STATE.rawCapture.front) || APP_STATE.currentCapture.front;
+  if (APP_STATE.activeSlot === 'back') return (preferRaw && APP_STATE.rawCapture.back) || APP_STATE.currentCapture.back;
   if (APP_STATE.activeSlot.startsWith('extra_')) {
-    const idx = Number(APP_STATE.activeSlot.split('_')[1]);
-    return APP_STATE.currentCapture.extras[idx] || '';
+    const idx = Number(APP_STATE.activeSlot.split('_').at(1));
+    return (preferRaw && APP_STATE.rawCapture.extras[idx]) || APP_STATE.currentCapture.extras[idx] || '';
   }
   return '';
 }
 
 async function editActiveSlotCrop() {
-  const img = getSelectedSlotImage();
-  if (!img) return showToast('Capture or import a photo into this slot first.');
+  const fullResImg = getSelectedSlotImage(true);
+  if (!fullResImg) return showToast('Capture or import a photo into this slot first.');
   const shape = APP_STATE.subjectType === 'coin' ? 'coin' : 'rect';
   const tier = APP_STATE.subjectType === 'coin' ? 'coin' : 'banknote_or_set';
-  const updated = await openInteractiveCropper(img, shape, tier);
+  const updated = await openInteractiveCropper(fullResImg, shape, tier);
   if (!updated) return;
-  if (APP_STATE.activeSlot === 'front') APP_STATE.currentCapture.front = updated;
-  else if (APP_STATE.activeSlot === 'back') APP_STATE.currentCapture.back = updated;
-  else if (APP_STATE.activeSlot.startsWith('extra_')) {
-    const idx = Number(APP_STATE.activeSlot.split('_')[1]);
-    APP_STATE.currentCapture.extras[idx] = updated;
-  }
+  setSelectedSlotImage(updated, fullResImg);
   renderApp();
 }
 async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideHints = '', forcePaid = false) {
@@ -465,6 +482,8 @@ async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideH
     isProof: Boolean(ai.isProof),
     isCarded: ai.category === 'carded',
     isSetItem: ai.category === 'set',
+    serialNumber: ai.serialNumber || '',
+    signatures: ai.signatures || '',
     faceValueAud: Number(ai.faceValueAud) || 0,
     country: ai.country || 'Australia',
     denomination: ai.denomination || '',
@@ -608,18 +627,35 @@ function renderAddScanView() {
     ];
     for (let i = 0; i < 10; i++) slots.push({ id: 'extra_' + i, label: 'Extra ' + (i + 1), img: APP_STATE.currentCapture.extras[i] || '' });
 
+    let lastSlotTapId = '';
+    let lastSlotTapTime = 0;
     const slotStrip = el('div', { className: 'flex gap-2 overflow-x-auto no-scrollbar pb-0.5' },
       slots.map((s) => {
         const active = APP_STATE.activeSlot === s.id;
         return el('button', {
           className: 'shrink-0 w-[68px] p-1.5 rounded-xl border text-center transition ' + (active ? 'bg-amber-50/70 border-amber-400 ring-1 ring-amber-400' : 'bg-white border-slate-200'),
-          onclick: () => { APP_STATE.activeSlot = s.id; renderApp(); }
-        }, [
-          el('div', { className: 'w-11 h-11 mx-auto coin-well ' + (isCoin ? 'rounded-full' : 'rounded-lg') + ' flex items-center justify-center overflow-hidden border border-slate-600' }, [
+          ondblclick: () => {
+            if (s.img) { APP_STATE.activeSlot = s.id; editActiveSlotCrop(); }
+          },
+          onclick: () => {
+            const now = Date.now();
+            if (s.img && lastSlotTapId === s.id && now - lastSlotTapTime < 320) {
+              lastSlotTapId = '';
+              APP_STATE.activeSlot = s.id;
+              editActiveSlotCrop();
+              return;
+            }
+            lastSlotTapId = s.id;
+            lastSlotTapTime = now;
+            APP_STATE.activeSlot = s.id;
+            renderApp();
+          }
+        }, Array.of(
+          el('div', { className: 'w-11 h-11 mx-auto coin-well ' + (isCoin ? 'rounded-full' : 'rounded-lg') + ' flex items-center justify-center overflow-hidden' }, Array.of(
             s.img ? el('img', { src: s.img, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-cover') }) : el('span', { className: 'text-slate-400 text-sm', text: s.id.startsWith('extra') ? '+' : '○' })
-          ]),
+          )),
           el('div', { className: 'text-[10px] font-medium mt-1 truncate ' + (active ? 'text-slate-900 font-semibold' : 'text-slate-500'), text: s.label })
-        ]);
+        ));
       })
     );
 
@@ -631,7 +667,7 @@ function renderAddScanView() {
           el('div', { className: 'flex items-center gap-2.5' }, [
         getSelectedSlotImage() ? el('button', { className: 'text-[11px] font-semibold text-blue-600', text: '✂️ Crop', onclick: editActiveSlotCrop }) : null,
         getSelectedSlotImage() ? el('button', { className: 'text-[11px] font-semibold text-rose-600', text: '🗑️ Slot', onclick: () => { setSelectedSlotImage(''); renderApp(); } }) : null,
-        hasAnyPhoto ? el('button', { className: 'text-[11px] font-semibold text-slate-500', text: 'Clear All', onclick: () => { APP_STATE.currentCapture = { front: '', back: '', extras: [] }; APP_STATE.activeSlot = 'front'; renderApp(); } }) : null
+        hasAnyPhoto ? el('button', { className: 'text-[11px] font-semibold text-slate-500', text: 'Clear All', onclick: () => { APP_STATE.currentCapture = { front: '', back: '', extras: new Array() }; APP_STATE.rawCapture = { front: '', back: '', extras: new Array() }; APP_STATE.activeSlot = 'front'; renderApp(); } }) : null
           ])
         ]),
         slotStrip
@@ -781,13 +817,15 @@ async function runSingleAiIdentifyAndOpen() {
     showToast('Identifying, orienting & grading in AUD...', 10000);
     const itemData = await buildItemFromAiScan(cap, APP_STATE.subjectType);
     const saved = await saveCollectionItem(itemData);
-    APP_STATE.currentCapture = { front: '', back: '', extras: [] };
+    APP_STATE.currentCapture = { front: '', back: '', extras: new Array() };
+    APP_STATE.rawCapture = { front: '', back: '', extras: new Array() };
     APP_STATE.activeSlot = 'front';
     showToast('Saved: ' + saved.title);
     pushView({ screen: 'itemDetail', uuid: saved.uuid });
   } catch (err) {
     const saved = await saveUnprocessedCapture(cap, APP_STATE.subjectType);
-    APP_STATE.currentCapture = { front: '', back: '', extras: [] };
+    APP_STATE.currentCapture = { front: '', back: '', extras: new Array() };
+    APP_STATE.rawCapture = { front: '', back: '', extras: new Array() };
     APP_STATE.activeSlot = 'front';
     showToast('API limit/offline — saved to To Be Processed queue');
     pushView({ screen: 'itemDetail', uuid: saved.uuid });
@@ -797,8 +835,9 @@ async function runSingleAiIdentifyAndOpen() {
 function addCurrentToBatchQueue() {
   const cap = APP_STATE.currentCapture;
   if (!cap.front && !cap.back) return showToast('Capture or import at least one side before queueing.');
-  APP_STATE.batchQueue.push({ capture: { front: cap.front, back: cap.back, extras: [...cap.extras] }, subjectType: APP_STATE.subjectType });
-  APP_STATE.currentCapture = { front: '', back: '', extras: [] };
+  APP_STATE.batchQueue.push({ capture: { front: cap.front, back: cap.back, extras: cap.extras.slice() }, subjectType: APP_STATE.subjectType });
+  APP_STATE.currentCapture = { front: '', back: '', extras: new Array() };
+  APP_STATE.rawCapture = { front: '', back: '', extras: new Array() };
   APP_STATE.activeSlot = 'front';
   showToast('Added to batch (' + APP_STATE.batchQueue.length + ' queued)');
   renderApp();
@@ -807,28 +846,30 @@ function addCurrentToBatchQueue() {
 async function processBatchQueueWithAI() {
   if (APP_STATE.currentCapture.front || APP_STATE.currentCapture.back) addCurrentToBatchQueue();
   if (!APP_STATE.batchQueue.length) return showToast('No items in batch queue yet.');
-  const batchId = 'batch_' + Date.now();
-  const queue = [...APP_STATE.batchQueue];
-  const forcePaid = queue.length > 20;
-  APP_STATE.batchQueue = [];
-  let processed = 0;
-  let queuedOffline = 0;
+  await withScreenWakeLock(async () => {
+    const batchId = 'batch_' + Date.now();
+    const queue = APP_STATE.batchQueue.slice();
+    const forcePaid = queue.length > 20;
+    APP_STATE.batchQueue = new Array();
+    let processed = 0;
+    let queuedOffline = 0;
 
-  for (let i = 0; i < queue.length; i++) {
-    if (i > 0) await sleepMs(1500);
-    try {
-      showToast('Batch AI processing ' + (i + 1) + ' of ' + queue.length + '...', 12000);
-      const itemData = await buildItemFromAiScan(queue[i].capture, queue[i].subjectType, batchId, '', forcePaid);
-      await saveCollectionItem(itemData);
-      processed++;
-    } catch (_) {
-      await saveUnprocessedCapture(queue[i].capture, queue[i].subjectType, batchId);
-      queuedOffline++;
+    for (let i = 0; i < queue.length; i++) {
+      if (i > 0) await sleepMs(1500);
+      try {
+        showToast('Batch AI processing ' + (i + 1) + ' of ' + queue.length + '...', 12000);
+        const itemData = await buildItemFromAiScan(queue.at(i).capture, queue.at(i).subjectType, batchId, '', forcePaid);
+        await saveCollectionItem(itemData);
+        processed++;
+      } catch (_) {
+        await saveUnprocessedCapture(queue.at(i).capture, queue.at(i).subjectType, batchId);
+        queuedOffline++;
+      }
     }
-  }
-  APP_STATE.colFilters = { status: 'unsold', countries: [], categories: [], metals: [], denominations: [], rarities: [], tags: [], batchId };
-  showToast(queuedOffline ? 'Processed ' + processed + ' • ' + queuedOffline + ' saved to To Be Processed' : 'Added ' + processed + ' item(s) to Collection!');
-  navigateTop('collection');
+    APP_STATE.colFilters = { status: 'unsold', countries: new Array(), categories: new Array(), metals: new Array(), denominations: new Array(), rarities: new Array(), tags: new Array(), batchId };
+    showToast(queuedOffline ? 'Processed ' + processed + ' • ' + queuedOffline + ' saved to To Be Processed' : 'Added ' + processed + ' item(s) to Collection!');
+    navigateTop('collection');
+  });
 }
 
 async function runNoodlingEvaluation(snapshot) {
@@ -943,8 +984,8 @@ function buildCollectionItemRowNode(item, showPhotos) {
 
   const well = el(
     'div',
-    { className: 'w-14 h-14 shrink-0 coin-well ' + (isCoin ? 'rounded-full' : 'rounded-xl') + ' flex items-center justify-center overflow-hidden border border-slate-600/80 shadow-inner' },
-    [thumb ? el('img', { src: thumb, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-cover') }) : el('span', { className: 'text-slate-400 text-xs', text: 'No Photo' })]
+    { className: 'w-14 h-14 shrink-0 coin-well ' + (isCoin ? 'rounded-full' : 'rounded-xl') + ' flex items-center justify-center overflow-hidden' },
+    Array.of(thumb ? el('img', { src: thumb, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-cover') }) : el('span', { className: 'text-slate-400 text-xs', text: 'No Photo' }))
   );
 
   const mmBadge = item.mintmark && item.mintmark !== 'None' && item.mintmark !== 'Unknown'
@@ -1200,6 +1241,7 @@ async function renderUnprocessedQueueView() {
 async function processUnprocessedQueueWithAI() {
   const queue = (await db.items.toArray()).filter((i) => i.isUnprocessed);
   if (!queue.length) return showToast('No unprocessed items remaining.');
+  await withScreenWakeLock(async () => {
   const forcePaid = queue.length > 20;
   let done = 0;
 
@@ -1236,6 +1278,7 @@ async function processUnprocessedQueueWithAI() {
   }
   showToast('Processed all ' + done + ' queued item(s)!');
   popView();
+  });
 }
 async function renderItemDetailView(uuid) {
   const item = await db.items.where('uuid').equals(uuid).first();
@@ -1251,21 +1294,37 @@ async function renderItemDetailView(uuid) {
 
   const root = el('div', { className: 'space-y-3 pb-6' });
 
+  const cropAnySlotInInspector = async (slotKey, srcImg) => {
+    const shape = (slotKey === 'front' || slotKey === 'back') && isCoin ? 'coin' : 'rect';
+    const tier = isCoin && (slotKey === 'front' || slotKey === 'back') ? 'coin' : 'banknote_or_set';
+    const cropped = await openInteractiveCropper(srcImg, shape, tier);
+    if (!cropped) return;
+    if (slotKey === 'front') await saveCollectionItem({ ...item, frontImage: cropped });
+    else if (slotKey === 'back') await saveCollectionItem({ ...item, backImage: cropped });
+    else if (typeof slotKey === 'number') {
+      const nextExtras = (item.extraImages || new Array()).slice();
+      nextExtras[slotKey] = cropped;
+      await saveCollectionItem({ ...item, extraImages: nextExtras });
+    }
+    showToast('Photo cropped & updated');
+    renderApp();
+  };
+
   const makeSideBox = (sideKey, labelText, imgSrc) => {
     const innerFrame = el(
       'div',
       {
-        className: 'w-full aspect-square ' + (isCoin ? 'rounded-full overflow-hidden border border-slate-600/80 shadow-inner' : 'rounded-lg overflow-hidden') + ' flex items-center justify-center'
+        className: 'w-full aspect-square ' + (isCoin ? 'rounded-full overflow-hidden' : 'rounded-lg overflow-hidden') + ' flex items-center justify-center'
       },
-      [
+      Array.of(
         imgSrc
           ? el('img', { src: imgSrc, className: 'w-full h-full ' + (isCoin ? 'coin-circle' : 'object-contain') })
           : el('span', { className: 'text-xs text-amber-300 underline', text: '+ Add ' + labelText })
-      ]
+      )
     );
 
     const quickTools = imgSrc
-      ? el('div', { className: 'absolute top-1.5 right-1.5 flex items-center gap-1' }, [
+      ? el('div', { className: 'absolute top-1.5 right-1.5 flex items-center gap-1' }, Array.of(
           el('button', {
             className: 'text-[10px] font-bold bg-black/65 text-amber-300 px-1.5 h-6 rounded-full flex items-center justify-center active:scale-90',
             text: '↻90°',
@@ -1277,49 +1336,39 @@ async function renderItemDetailView(uuid) {
               await saveCollectionItem({ ...item, [sideKey === 'front' ? 'frontImage' : 'backImage']: rotated });
               renderApp();
             }
-          }),
-          el('button', {
-            className: 'text-[10px] font-bold bg-black/65 text-white px-1.5 h-6 rounded-full flex items-center justify-center active:scale-90',
-            text: '✂️',
-            onclick: async (e) => {
-              e.stopPropagation();
-              const shape = isCoin ? 'coin' : 'rect';
-              const tier = isCoin ? 'coin' : 'banknote_or_set';
-              const cropped = await openInteractiveCropper(imgSrc, shape, tier);
-              if (!cropped) return;
-              await saveCollectionItem({ ...item, [sideKey === 'front' ? 'frontImage' : 'backImage']: cropped });
-              renderApp();
-            }
           })
-        ])
+        ))
       : null;
 
     return el(
       'div',
       {
         className: 'relative coin-well rounded-xl p-2.5 flex flex-col items-center justify-center cursor-pointer',
-        onclick: () => { if (imgSrc) openPhotoInspector(imgSrc, item.title + ' • ' + labelText); else openItemPhotoEditor(item.uuid, sideKey); }
+        onclick: () => {
+          if (imgSrc) openPhotoInspector(imgSrc, item.title + ' • ' + labelText, () => cropAnySlotInInspector(sideKey, imgSrc));
+          else openItemPhotoEditor(item.uuid, sideKey);
+        }
       },
-      [
+      Array.of(
         innerFrame,
         el('span', { className: 'absolute bottom-1.5 left-2 text-[10px] font-medium text-white/85 bg-black/55 px-1.5 py-0.5 rounded', text: labelText }),
         quickTools
-      ]
+      )
     );
   };
 
   const extraStripItems = allPhotos.map((p) => {
     const isPinned = p.src === activeThumb;
     const isRoundThumb = isCoin && (p.key === 'front' || p.key === 'back');
-    return el('div', { className: 'shrink-0 flex flex-col items-center gap-1' }, [
-      el('div', { className: 'relative' }, [
+    return el('div', { className: 'shrink-0 flex flex-col items-center gap-1' }, Array.of(
+      el('div', { className: 'relative' }, Array.of(
         el(
           'div',
           {
-            className: 'w-14 h-14 coin-well ' + (isRoundThumb ? 'rounded-full' : 'rounded-xl') + ' overflow-hidden border-2 ' + (isPinned ? 'border-amber-400' : 'border-slate-600') + ' cursor-pointer',
-            onclick: () => openPhotoInspector(p.src, item.title + ' • ' + p.label)
+            className: 'w-14 h-14 coin-well ' + (isRoundThumb ? 'rounded-full' : 'rounded-xl') + ' overflow-hidden border-2 ' + (isPinned ? 'border-amber-400' : 'border-transparent') + ' cursor-pointer',
+            onclick: () => openPhotoInspector(p.src, item.title + ' • ' + p.label, () => cropAnySlotInInspector(p.key, p.src))
           },
-          [el('img', { src: p.src, className: 'w-full h-full ' + (isRoundThumb ? 'coin-circle' : 'object-cover') })]
+          Array.of(el('img', { src: p.src, className: 'w-full h-full ' + (isRoundThumb ? 'coin-circle' : 'object-cover') }))
         ),
         el('button', {
           className: 'absolute top-0.5 right-0.5 w-5 h-5 rounded-full bg-rose-600 text-white text-[10px] font-bold flex items-center justify-center shadow-sm active:scale-90',
@@ -1331,8 +1380,8 @@ async function renderItemDetailView(uuid) {
             const nextFront = p.key === 'front' ? '' : item.frontImage;
             const nextBack = p.key === 'back' ? '' : item.backImage;
             const nextExtras = typeof p.key === 'number'
-              ? (item.extraImages || []).filter((_, idx) => idx !== p.key)
-              : (item.extraImages || []);
+              ? (item.extraImages || new Array()).filter((_, idx) => idx !== p.key)
+              : (item.extraImages || new Array());
             const nextOverride = item.listThumbnailOverride === p.key ? '' : item.listThumbnailOverride;
             await saveCollectionItem({
               ...item,
@@ -1346,13 +1395,13 @@ async function renderItemDetailView(uuid) {
             renderApp();
           }
         })
-      ]),
+      )),
       el('button', {
         className: 'text-[9px] font-semibold px-1.5 py-0.5 rounded ' + (isPinned ? 'bg-amber-100 text-amber-900' : 'bg-slate-100 text-slate-600'),
         text: isPinned ? '✓ List Photo' : 'Use in List',
         onclick: async () => { const parsedKey = isNaN(Number(p.key)) ? p.key : Number(p.key); await saveCollectionItem({ ...item, listThumbnailOverride: parsedKey }); showToast('Updated list thumbnail'); renderApp(); }
       })
-    ]);
+    ));
   });
 
   const addExtraBtn = el(
@@ -1361,15 +1410,60 @@ async function renderItemDetailView(uuid) {
       className: 'shrink-0 w-14 h-14 rounded-xl border-2 border-dashed border-slate-300 flex flex-col items-center justify-center text-slate-500 text-[10px] font-semibold cursor-pointer hover:border-blue-500',
       onclick: () => openItemPhotoEditor(item.uuid, '')
     },
-    [el('span', { className: 'text-base leading-none', text: '+' }), el('span', { text: 'Photo' })]
+    Array.of(el('span', { className: 'text-base leading-none', text: '+' }), el('span', { text: 'Photo' }))
   );
 
+  const swapSidesBtn = (item.frontImage || item.backImage)
+    ? el('button', {
+        className: 'absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-10 w-7 h-7 rounded-full bg-blue-600 text-white text-xs font-extrabold shadow-md border-2 border-white flex items-center justify-center active:scale-90 transition',
+        text: '⇄',
+        title: 'Swap Obverse & Reverse',
+        onclick: async (e) => {
+          e.stopPropagation();
+          const nextOverride = item.listThumbnailOverride === 'front' ? 'back' : (item.listThumbnailOverride === 'back' ? 'front' : item.listThumbnailOverride);
+          await saveCollectionItem({
+            ...item,
+            frontImage: item.backImage || '',
+            backImage: item.frontImage || '',
+            listThumbnailOverride: nextOverride,
+            needsRegrade: true
+          });
+          showToast('Swapped Obverse & Reverse');
+          renderApp();
+        }
+      })
+    : null;
+
   root.appendChild(
-    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 shadow-sm space-y-2.5' }, [
-      el('div', { className: 'grid grid-cols-2 gap-2.5' }, [makeSideBox('front', 'Obverse', item.frontImage), makeSideBox('back', 'Reverse', item.backImage)]),
-      el('div', { className: 'flex items-center gap-2.5 overflow-x-auto no-scrollbar pt-1' }, [...extraStripItems, addExtraBtn])
-    ])
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3 shadow-sm space-y-2.5' }, Array.of(
+      el('div', { className: 'relative grid grid-cols-2 gap-2.5' }, Array.of(makeSideBox('front', 'Obverse', item.frontImage), makeSideBox('back', 'Reverse', item.backImage), swapSidesBtn)),
+      el('div', { className: 'flex items-center gap-2.5 overflow-x-auto no-scrollbar pt-1' }, Array.of(...extraStripItems, addExtraBtn))
+    ))
   );
+
+  if (!item.isUnprocessed) {
+    const dupes = (await db.items.toArray()).filter((other) =>
+      other.uuid !== item.uuid &&
+      !other.isSold &&
+      !other.isUnprocessed &&
+      String(other.country || '').toLowerCase() === String(item.country || '').toLowerCase() &&
+      String(other.year || '') === String(item.year || '') &&
+      String(other.denomination || '').toLowerCase() === String(item.denomination || '').toLowerCase() &&
+      String(other.mintmark || 'None').toLowerCase() === String(item.mintmark || 'None').toLowerCase()
+    );
+    if (dupes.length > 0) {
+      root.appendChild(
+        el('div', {
+          className: 'bg-amber-50 border border-amber-300 text-amber-900 rounded-2xl px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs shadow-2xs cursor-pointer',
+          onclick: () => pushView({ screen: 'itemDetail', uuid: dupes.at(0).uuid })
+        }, Array.of(
+          el('span', { className: 'font-semibold', text: '⚠️ Possible Duplicate: ' + dupes.length + ' similar item(s) in Collection (' + (dupes.at(0).grade || 'Ungraded') + ')' }),
+          el('span', { className: 'font-bold underline shrink-0', text: 'View ›' })
+        ))
+      );
+    }
+  }
+
 
   if (item.isUnprocessed) {
     root.appendChild(
@@ -1433,8 +1527,10 @@ async function renderItemDetailView(uuid) {
           el('label', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80 block' }, [el('span', { className: 'text-[10px] text-slate-400 block', text: 'Grade' }), gradeInput]),
           el('label', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80 block' }, [el('span', { className: 'text-[10px] text-slate-400 block', text: 'Mintmark' + (item.mintmarkVerified ? ' (Fact)' : '') }), mmInput]),
           el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, [el('span', { className: 'text-[10px] text-slate-400 block', text: 'Mintage' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.mintage || 'Unknown' })]),
-          el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, [el('span', { className: 'text-[10px] text-slate-400 block', text: 'Rarity' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.rarity || 'Common' })])
-        ]),
+          el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, Array.of(el('span', { className: 'text-[10px] text-slate-400 block', text: 'Rarity' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.rarity || 'Common' }))),
+          item.category === 'banknote' ? el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, Array.of(el('span', { className: 'text-[10px] text-slate-400 block', text: 'Serial / Prefix' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.serialNumber || 'N/A' }))) : null,
+          item.category === 'banknote' ? el('div', { className: 'bg-slate-50 rounded-xl p-2 border border-slate-200/80' }, Array.of(el('span', { className: 'text-[10px] text-slate-400 block', text: 'Signatures' }), el('span', { className: 'font-bold text-slate-900 mt-0.5 block', text: item.signatures || 'N/A' }))) : null
+        )),
         el('div', { className: 'grid grid-cols-3 gap-2' }, Array.of(
           el('button', {
             className: 'py-2.5 px-2 rounded-xl bg-blue-50 text-blue-700 border border-blue-200 text-xs font-bold flex items-center justify-center gap-1 active:scale-[0.99] transition',
@@ -1449,7 +1545,7 @@ async function renderItemDetailView(uuid) {
         ))
       ])
     );
-  }
+  } 
 
   if (!item.isUnprocessed && !item.mintmarkVerified && (!item.mintmark || item.mintmark === 'Unknown') && item.mintmarkGuide) {
     const mmOpts = (item.mintmarkGuide.options || []).map((opt) =>
@@ -1908,9 +2004,9 @@ async function getLiveAuChecklist() {
 }
 function matchActiveOwnedForChecklist(activeItems, entries) {
   const byKey = {};
-  const activeByUuid = new Map(activeItems.filter((i) => !i.isSold && !i.isUnprocessed).map((i) => [i.uuid, i]));
+  const activeByUuid = new Map(activeItems.filter((i) => !i.isSold && !i.isUnprocessed).map((i) => Array.of(i.uuid, i)));
   for (const e of entries) {
-    byKey[e.key] = [];
+    byKey[e.key] = new Array();
     if (e.linkedItemUuid && activeByUuid.has(e.linkedItemUuid)) {
       byKey[e.key].push(activeByUuid.get(e.linkedItemUuid));
     } else if (e.manualHave) {
@@ -1923,7 +2019,19 @@ function matchActiveOwnedForChecklist(activeItems, entries) {
       byKey[it.checklistKey].push(it);
       continue;
     }
-    if ((it.country || '').toLowerCase() === 'australia' && !it.isProof && it.category !== 'carded' && it.category !== 'set') {
+    if ((it.country || '').toLowerCase() !== 'australia') continue;
+    const isSet = it.category === 'set' || Boolean(it.isSetItem);
+    const isCarded = it.category === 'carded' || Boolean(it.isCarded);
+    const targetSys = it.isProof ? 'Proof' : (isSet || isCarded) ? 'Uncirculated' : null;
+
+    if (targetSys) {
+      const match = entries.find((e) => {
+        if (e.system !== targetSys || String(e.year) !== String(it.year)) return false;
+        if (isSet) return e.denomination === 'Set' && (e.label.toLowerCase().includes('mint set') || e.label.toLowerCase().includes('proof coin set') || it.title.toLowerCase().includes(e.shortLabel.toLowerCase()));
+        return e.denomination.toLowerCase() === (it.denomination || '').toLowerCase() && it.title.toLowerCase().includes(e.shortLabel.toLowerCase().slice(0, 14));
+      });
+      if (match && !byKey[match.key].some((x) => x.uuid === it.uuid)) byKey[match.key].push(it);
+    } else if (it.category === 'coin') {
       const match = entries.find(
         (e) =>
           (e.system === 'Decimal' || e.system === 'PreDecimal') &&
@@ -2092,7 +2200,7 @@ async function renderChecklistView() {
       const best = stock.at(0);
       const isManual = Boolean(best.isManualOnly);
       return el('div', { className: 'bg-white rounded-2xl border border-emerald-200/80 p-2.5 flex items-center gap-3 shadow-xs active:bg-slate-50 cursor-pointer', onclick: () => pushView({ screen: isManual ? 'auNeeded' : 'auStock', key: entry.key }) }, Array.of(
-        el('div', { className: 'w-12 h-12 shrink-0 coin-well rounded-full overflow-hidden border border-slate-600' }, Array.of(imgEl(resolveListThumbnail(best) || entry.image, 'w-full h-full coin-circle'))),
+        el('div', { className: 'w-12 h-12 shrink-0 coin-well ' + (entry.denomination === 'Set' ? 'rounded-xl' : 'rounded-full') + ' overflow-hidden' }, Array.of(imgEl(resolveListThumbnail(best) || entry.image, 'w-full h-full ' + (entry.denomination === 'Set' ? 'object-cover' : 'coin-circle')))),
         el('div', { className: 'min-w-0 flex-1' }, Array.of(
           el('div', { className: 'flex items-center gap-1.5' }, Array.of(el('span', { className: 'w-4 h-4 rounded-full bg-emerald-600 text-white text-[10px] flex items-center justify-center shrink-0', text: '✓' }), el('span', { className: 'font-bold text-xs text-slate-900 truncate', text: entry.label }))),
           isManual
@@ -2103,7 +2211,7 @@ async function renderChecklistView() {
       ));
     }
     return el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-2.5 flex items-center gap-3 shadow-xs active:bg-slate-50 cursor-pointer', onclick: () => pushView({ screen: 'auNeeded', key: entry.key }) }, Array.of(
-      el('div', { className: 'w-12 h-12 shrink-0 coin-well rounded-full overflow-hidden border border-slate-600 opacity-90' }, Array.of(imgEl(entry.image, 'w-full h-full coin-circle', entry.fallbackImage))),
+      el('div', { className: 'w-12 h-12 shrink-0 coin-well ' + (entry.denomination === 'Set' ? 'rounded-xl' : 'rounded-full') + ' overflow-hidden opacity-90' }, Array.of(imgEl(entry.image, 'w-full h-full ' + (entry.denomination === 'Set' ? 'object-cover' : 'coin-circle'), entry.fallbackImage))),
       el('div', { className: 'min-w-0 flex-1' }, Array.of(
         el('div', { className: 'font-semibold text-xs text-slate-900 truncate', text: entry.label }),
         el('div', { className: 'text-[11px] text-slate-500 mt-0.5 truncate', text: entry.denomination + ' • Date: ' + entry.year + (entry.mintmark && entry.mintmark !== 'None' ? ' • MM: ' + entry.mintmark : '') }),
@@ -2755,11 +2863,39 @@ async function openSettingsModal() {
           el('button', { className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800', text: '↑ Export Backup (.ZIP)', onclick: async () => { try { await exportCollectionZip((msg) => showToast(msg, 8000)); showToast('Backup exported!'); openSettingsModal(); } catch (err) { showToast(err.message || 'Export failed.'); } } }),
           el('label', { className: 'py-2.5 rounded-xl border border-slate-200 text-xs font-bold text-slate-800 text-center cursor-pointer' }, Array.of('↓ Import Backup (.ZIP)', zipInput))
         ))
+      )),
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5' }, Array.of(
+        el('div', { className: 'flex items-center justify-between' }, Array.of(
+          el('span', { className: 'font-bold text-sm text-slate-900', text: '🐞 AI Debug Log (Last 5 Mins)' }),
+          el('button', {
+            className: 'px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold active:scale-95 transition',
+            text: '📋 Copy Log',
+            onclick: async () => {
+              const txt = await getDebugLogText();
+              try {
+                await navigator.clipboard.writeText(txt);
+              } catch (_) {
+                const ta = document.createElement('textarea');
+                ta.value = txt;
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+              }
+              showToast('Debug log copied to clipboard!');
+            }
+          })
+        )),
+        el('textarea', {
+          rows: 5,
+          readonly: true,
+          className: 'w-full bg-slate-950 text-emerald-300 font-mono text-[10px] rounded-xl p-2.5 focus:outline-none',
+          text: await getDebugLogText()
+        })
       ))
     ))
   );
 }
-
 
 function closeSettingsModal() {
   const modal = document.getElementById('settings-modal');
