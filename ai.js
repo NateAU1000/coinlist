@@ -197,8 +197,9 @@ async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subject
     '- Country naming: Always use "US" for United States coins/notes (e.g. "1921 US Morgan Dollar"), and "UK" for ALL British coins/notes across all eras (e.g. "1935 UK Crown Silver Jubilee", "2016 UK £2 Shakespeare") UNLESS it is a distinct regional/territorial variety such as a Scottish £1 ("1984 UK £1 Scottish Thistle") or Crown Dependency ("Jersey", "Guernsey", "Isle of Man"). For all other countries use the concise English country noun ("Australia", "Austria", "Canada", "New Zealand"), never demonyms like "Australian" or "Austrian".',
     '- Omit the word "Coin" from titles (write "2024 Australia $1", NOT "2024 Australia $1 Coin").',
     '- Omit monarch names on standard circulating issues unless the release specifically commemorates a Royal Visit, Coronation, Jubilee, or Royal Wedding.',
-    'CURRENCY RULES — ALL monetary figures MUST be in US DOLLARS (USD), NOT AUD:',
-    '- Return live gold and silver melt values and numismatic market values strictly in US DOLLARS (USD). The app converts USD to AUD automatically using live exchange rates.',
+    'CURRENCY & LIVE SPOT FLOOR RULES — ALL monetary figures MUST be in US DOLLARS (USD), NOT AUD:',
+    '- Live spot prices (USD/oz): Gold = US$' + (Number(window.LIVE_GOLD_SPOT_USD) || 0).toFixed(2) + '/oz, Silver = US$' + (Number(window.LIVE_SILVER_SPOT_USD) || 0).toFixed(2) + '/oz.',
+    '- Calculate "bullionAud" in USD using fineWeightOz multiplied by the live USD spot price above, and ensure "valueAud" (total value in USD) is NEVER less than "bullionAud". The app converts USD to AUD automatically.',
     'Return JSON with this exact schema:',
     '{',
     '  "title": "Standardized title e.g. 2024 Australia $1, 1921 US Morgan Dollar, 2016 UK £2 Shakespeare, or 1915 Austria 4 Ducat",',
@@ -272,9 +273,10 @@ async function aiRegradeAndRepriceItem(item, { regradeAllowed = true } = {}) {
     '- Owner Special Details (HIGHEST PRIORITY OVERRIDE — if this specifies denomination like 4 Ducat, metal like solid gold, year, error, or grade, rewrite title, year, denomination, metal, fineWeightOz, and grade to match it; if empty, determine fresh from photos): ' + (hasSpecial ? item.specialDetails.trim() : 'None (re-determine accurately from photos)'),
     '- Current Metal & Fine Weight: ' + (item.metal || 'Unknown') + ', ' + (item.fineWeightOz || 0) + ' troy oz',
     '- Standard Title Rule: Format title as [Year] [Country] [Denomination] [Theme/Variety], using "US" for United States and "UK" for British coins (except distinct regional/Scottish varieties), and never appending "Coin".',
+    '- Live Spot Prices (USD/oz): Gold = US$' + (Number(window.LIVE_GOLD_SPOT_USD) || 0).toFixed(2) + '/oz, Silver = US$' + (Number(window.LIVE_SILVER_SPOT_USD) || 0).toFixed(2) + '/oz.',
     'For banknotes, calculate "faceValueAud" in USD (Australian decimal $1–$100 notes converted to USD, or current international notes converted to USD; 0 otherwise).',
     'If Special Details indicate forgery/counterfeit, classify grade as Counterfeit and set bullionAud to 0 unless precious metal is explicitly confirmed.',
-    'ALL DOLLAR VALUES MUST BE IN US DOLLARS (USD) — the app multiplies by the live USD-to-AUD exchange rate automatically.',
+    'ALL DOLLAR VALUES MUST BE IN US DOLLARS (USD) — set bullionAud = fineWeightOz * liveSpotUsdPerOz, and valueAud >= bullionAud. The app multiplies by the live USD-to-AUD exchange rate automatically.',
     'Return JSON:',
     '{',
     '  "title": "Updated full title reflecting any Special Details overrides",',
@@ -328,8 +330,10 @@ async function aiBulkRevalueCollection(items, onProgress) {
       specialDetails: it.specialDetails || ''
     }));
 
+    const goldSpotStr = (Number(window.LIVE_GOLD_SPOT_USD) || 0).toFixed(2);
+    const silverSpotStr = (Number(window.LIVE_SILVER_SPOT_USD) || 0).toFixed(2);
     const prompt = Array.of(
-      'Using live gold and silver spot prices in US DOLLARS (USD) and current numismatic market prices in USD, recalculate goldBullionAud, silverBullionAud, bullionAud, faceValueAud (for redeemable Australian/world banknotes converted to USD, else 0), and valueAud in USD for each item below. Respect confirmedMintmark, confirmedErrors, aiNotes, and specialDetails as hard facts:',
+      'Using exact live spot prices Gold = US$' + goldSpotStr + '/oz and Silver = US$' + silverSpotStr + '/oz in US DOLLARS (USD) and current numismatic market prices in USD, recalculate goldBullionAud, silverBullionAud, bullionAud (= fineWeightOz * spotUsdPerOz), faceValueAud (for redeemable banknotes in USD, else 0), and total valueAud (>= bullionAud) in USD for each item below. Respect confirmedMintmark, confirmedErrors, aiNotes, and specialDetails as hard facts:',
       JSON.stringify(summaryList),
       'Return JSON array (all values in USD):',
       '[{ "uuid": "...", "goldBullionAud": 0.0, "silverBullionAud": 0.0, "bullionAud": 0.0, "faceValueAud": 0.0, "valueAud": 0.0 }]'
@@ -529,18 +533,54 @@ async function aiEnrichCustomAuEntries(customEntries, onProgress) {
 }
 
 async function aiFetchLiveSpotAndFxUsd({ totalGoldOz = 0, totalSilverOz = 0 } = {}) {
-  const prompt = Array.of(
-    'Return current live spot prices in USD per troy ounce for Gold and Silver, plus the current live USD to AUD exchange rate (1 USD = ? AUD).',
-    'Collection weights context: Gold ' + Number(totalGoldOz).toFixed(4) + ' oz, Silver ' + Number(totalSilverOz).toFixed(4) + ' oz.',
-    'Return strictly JSON: { "goldSpotUsdPerOz": 0.0, "silverSpotUsdPerOz": 0.0, "usdToAudRate": 0.0 }'
-  ).join('\n');
-  const res = await callGemini({ prompt, images: new Array(), jsonMode: true });
-  const goldSpot = Number(res.goldSpotUsdPerOz) || 0;
-  const silverSpot = Number(res.silverSpotUsdPerOz) || 0;
-  const fx = Number(res.usdToAudRate) || 1.54;
-  if (typeof logDebug === 'function') await logDebug('FX_SPOT', 'Gold US$' + goldSpot + '/oz | Silver US$' + silverSpot + '/oz | USD->AUD ' + fx);
+  const t0 = Date.now();
+  let goldSpot = 0;
+  let silverSpot = 0;
+  let fx = 0;
+
+  try {
+    const [fxRes, auRes, agRes] = await Promise.all([
+      fetch('https://' + Array.of('open', 'er-api', 'com').join('.') + '/v6/latest/USD'),
+      fetch('https://' + Array.of('api', 'gold-api', 'com').join('.') + '/price/XAU'),
+      fetch('https://' + Array.of('api', 'gold-api', 'com').join('.') + '/price/XAG')
+    ]);
+    if (fxRes.ok) {
+      const fxJson = await fxRes.json();
+      fx = Number(fxJson && fxJson.rates && fxJson.rates.AUD) || 0;
+    }
+    if (auRes.ok) {
+      const auJson = await auRes.json();
+      goldSpot = Number(auJson && auJson.price) || 0;
+    }
+    if (agRes.ok) {
+      const agJson = await agRes.json();
+      silverSpot = Number(agJson && agJson.price) || 0;
+    }
+  } catch (err) {
+    if (typeof logDebug === 'function') await logDebug('FX_ERR', 'Primary feed error: ' + (err && err.message));
+  }
+
+  if (!fx) {
+    try {
+      const backupFx = await fetch('https://' + Array.of('api', 'frankfurter', 'app').join('.') + '/latest?from=USD&to=AUD');
+      if (backupFx.ok) {
+        const bJson = await backupFx.json();
+        fx = Number(bJson && bJson.rates && bJson.rates.AUD) || 0;
+      }
+    } catch (_) {}
+  }
+
+  if (!fx) fx = Number(window.LIVE_USD_TO_AUD) || 1.54;
+  if (!goldSpot) goldSpot = Number(window.LIVE_GOLD_SPOT_USD) || 0;
+  if (!silverSpot) silverSpot = Number(window.LIVE_SILVER_SPOT_USD) || 0;
+
+  const elapsed = Date.now() - t0;
+  if (typeof logDebug === 'function') {
+    await logDebug('FX_SPOT', 'Live Feed in ' + elapsed + 'ms | Gold US$' + goldSpot.toFixed(2) + '/oz | Silver US$' + silverSpot.toFixed(2) + '/oz | USD->AUD ' + fx.toFixed(4));
+  }
   return { goldSpotUsdPerOz: goldSpot, silverSpotUsdPerOz: silverSpot, usdToAudRate: fx };
 }
+
 
 async function aiCheckRamReleasesPreview(sinceIsoDate) {
   const sinceLabel = sinceIsoDate ? sinceIsoDate.slice(0, 10) : '2026-12-01';
