@@ -2555,7 +2555,16 @@ async function renderAuNeededDetailView(key) {
     root.appendChild(el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, [el('div', { className: 'text-xs font-bold text-slate-900', text: '👁️ Identification & Error Guide' }), el('p', { className: 'text-xs text-slate-600 leading-relaxed', text: entry.howToSpot })]));
   }
 
-  const candidates = (await db.items.toArray()).filter((i) => !i.isSold && !i.isUnprocessed).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const targetYr = parseInt(entry.year, 10) || 0;
+  const candidates = (await db.items.toArray()).filter((i) => !i.isSold && !i.isUnprocessed).sort((a, b) => {
+    const ya = parseInt(a.year, 10) || 99999;
+    const yb = parseInt(b.year, 10) || 99999;
+    const aSame = targetYr > 0 && ya === targetYr ? 0 : 1;
+    const bSame = targetYr > 0 && yb === targetYr ? 0 : 1;
+    if (aSame !== bSame) return aSame - bSame;
+    if (ya !== yb) return ya - yb;
+    return String(a.title || '').localeCompare(String(b.title || ''));
+  });
   let selectedLink = entry.linkedItemUuid || '';
   const linkSelect = el('select', { className: 'w-full bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-2 text-xs text-slate-900', onchange: (e) => { selectedLink = e.target.value; } }, [
     el('option', { value: '', selected: !selectedLink, text: 'No linked item (Mark as Have only)' }),
