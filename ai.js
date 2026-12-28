@@ -4,6 +4,22 @@ function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+window._activeApiCalls = 0;
+
+function beginApiCall() {
+  window._activeApiCalls = (Number(window._activeApiCalls) || 0) + 1;
+  const pill = document.getElementById('processing-pill');
+  if (pill) pill.classList.remove('hidden');
+}
+
+function endApiCall() {
+  window._activeApiCalls = Math.max(0, (Number(window._activeApiCalls) || 0) - 1);
+  if (window._activeApiCalls === 0) {
+    const pill = document.getElementById('processing-pill');
+    if (pill) pill.classList.add('hidden');
+  }
+}
+
 function getPacificCycleInfo() {
   const now = new Date();
   const ptNow = new Date(now.toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }));
@@ -77,11 +93,25 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
       if (typeof logDebug === 'function') await logDebug('AI_REQ', tier.toUpperCase() + ' -> ' + model + ' (try ' + (attempt + 1) + ')');
       const genCfg = { temperature: 0.2, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) };
       if (!model.includes('lite')) genCfg.thinkingConfig = { thinkingBudget: 512 };
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contents: Array.of({ parts }), generationConfig: genCfg })
-      });
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => ctrl.abort(), 90000);
+      let res;
+      try {
+        res = await fetch(endpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: ctrl.signal,
+          body: JSON.stringify({ contents: Array.of({ parts }), generationConfig: genCfg })
+        });
+      } catch (netErr) {
+        clearTimeout(timer);
+        const isTimeout = netErr && netErr.name === 'AbortError';
+        lastError = new Error(isTimeout ? 'AI request timed out after 90s.' : (netErr.message || 'Network error'));
+        if (typeof logDebug === 'function') await logDebug('AI_ERR', model + (isTimeout ? ' TIMEOUT 90s' : ' NET_ERR'), lastError.message);
+        if (attempt === 0) { await sleepMs(2000); continue; }
+        break;
+      }
+      clearTimeout(timer);
       const elapsed = Date.now() - t0;
       if (res.ok) {
         const json = await res.json();
@@ -122,46 +152,52 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
 }
 
 async function callGemini({ prompt, images = new Array(), jsonMode = true, forcePaid = false, ignoreDebugOverride = false }) {
-  const { freeKey, paidKey, isPaidDefault, overrideMode } = await getActiveApiRoutingState();
-  if (!freeKey && !paidKey) {
-    throw new Error('Missing Google AI API key. Tap the Settings gear (top right) to add your key.');
-  }
-  const parts = Array.of({ text: prompt });
-  for (const dataUrl of images) {
-    if (!dataUrl) continue;
-    const splitIdx = dataUrl.indexOf(',');
-    const meta = dataUrl.slice(0, splitIdx);
-    const b64 = dataUrl.slice(splitIdx + 1);
-    const mimeMatch = meta.match(/:(.*?);/);
-    parts.push({ inline_data: { mime_type: mimeMatch ? mimeMatch.at(1) : 'image/jpeg', data: b64 } });
-  }
-  const effectiveOverride = ignoreDebugOverride ? 'auto' : overrideMode;
-  if (typeof logDebug === 'function') await logDebug('AI_ROUTE', 'Images: ' + (parts.length - 1) + ' | override=' + effectiveOverride + ' | forcePaid=' + forcePaid);
-
-  if (effectiveOverride === 'free') {
-    if (!freeKey) throw new Error('Free Key Override is selected, but no Free API key is entered.');
-    return await executeGeminiWithKey(freeKey, 'free', parts, jsonMode);
-  }
-  if (effectiveOverride === 'paid') {
-    if (!paidKey) throw new Error('Paid Key Override is selected, but no Paid API key is entered.');
-    return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
-  }
-  if (paidKey && (forcePaid || isPaidDefault)) {
-    return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
-  }
+  beginApiCall();
   try {
-    return await executeGeminiWithKey(freeKey, 'free', parts, jsonMode);
-  } catch (err) {
-    if (err.isRateLimit && paidKey) {
-      const { nextResetIso } = getPacificCycleInfo();
-      await setSetting('paidFallbackActiveUntil', nextResetIso);
-      if (typeof logDebug === 'function') await logDebug('AI_FALLBACK', 'Free 429 tripped — sticky-switched to Paid until ' + nextResetIso);
-      if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+    const { freeKey, paidKey, isPaidDefault, overrideMode } = await getActiveApiRoutingState();
+    if (!freeKey && !paidKey) {
+      throw new Error('Missing Google AI API key. Tap the Settings gear (top right) to add your key.');
+    }
+    const parts = Array.of({ text: prompt });
+    for (const dataUrl of images) {
+      if (!dataUrl) continue;
+      const splitIdx = dataUrl.indexOf(',');
+      const meta = dataUrl.slice(0, splitIdx);
+      const b64 = dataUrl.slice(splitIdx + 1);
+      const mimeMatch = meta.match(/:(.*?);/);
+      parts.push({ inline_data: { mime_type: mimeMatch ? mimeMatch.at(1) : 'image/jpeg', data: b64 } });
+    }
+    const effectiveOverride = ignoreDebugOverride ? 'auto' : overrideMode;
+    if (typeof logDebug === 'function') await logDebug('AI_ROUTE', 'Images: ' + (parts.length - 1) + ' | override=' + effectiveOverride + ' | forcePaid=' + forcePaid);
+
+    if (effectiveOverride === 'free') {
+      if (!freeKey) throw new Error('Free Key Override is selected, but no Free API key is entered.');
+      return await executeGeminiWithKey(freeKey, 'free', parts, jsonMode);
+    }
+    if (effectiveOverride === 'paid') {
+      if (!paidKey) throw new Error('Paid Key Override is selected, but no Paid API key is entered.');
       return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
     }
-    throw err;
+    if (paidKey && (forcePaid || isPaidDefault)) {
+      return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
+    }
+    try {
+      return await executeGeminiWithKey(freeKey, 'free', parts, jsonMode);
+    } catch (err) {
+      if (err.isRateLimit && paidKey) {
+        const { nextResetIso } = getPacificCycleInfo();
+        await setSetting('paidFallbackActiveUntil', nextResetIso);
+        if (typeof logDebug === 'function') await logDebug('AI_FALLBACK', 'Free 429 tripped — sticky-switched to Paid until ' + nextResetIso);
+        if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
+        return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
+      }
+      throw err;
+    }
+  } finally {
+    endApiCall();
   }
 }
+
 
 
 async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subjectType = 'coin', overrideHints = '', forcePaid = false }) {
@@ -400,14 +436,15 @@ async function aiNoodleCheck({ snapshotImage, denomination, ownedItems, catalogE
 }
 
 async function aiFetchNeededCoinSpecs(entry) {
-  const prompt = [
-    'Provide accurate numismatic reference details in AUSTRALIAN DOLLARS (AUD) for this Australian coin/set:',
+  const prompt = Array.of(
+    'Provide accurate numismatic reference details in US DOLLARS (USD) for this Australian coin/set:',
     'System: ' + entry.system + ' (' + entry.denomination + ') | Year: ' + entry.year + ' — ' + entry.label + ' | Mintmark: ' + (entry.mintmark || 'None'),
-    'If this is a mintmark, overdate, error, or distinct commemorative/proof/UNC release, also provide direct Wikimedia Commons or public coin image URLs in "detailPhotos" (showing the coin and/or close-up of the mintmark/overdate) if well known, else [].',
+    'COMPOSITION RULE: State ONE exact metal alloy & purity for this specific issue (e.g. "Silver .925", "Silver .999", "Gold .917", "Aluminium-Bronze", "Cupro-Nickel", "Bronze") — NEVER write two different purities like "Silver .925 / .999" and never include "(<$50 Face)".',
+    'PHOTO RULE: For any mintmark, overdate, error, commemorative, UNC, or Proof issue, provide 1–2 direct Wikimedia Commons file URLs formatted as "https://wikimedia.org<Exact_Filename.jpg>" in "detailPhotos" (or empty array if none exists).',
     'Return JSON:',
-    '{ "mintage": "Official mintage figure", "composition": "Metal composition & weight", "designer": "Obverse & reverse designers", "midGradeAud": 0.0, "uncGradeAud": 0.0, "howToSpot": "Identification & mintmark/error spot guide", "detailPhotos": [] }'
-  ].join('\n');
-  return await callGemini({ prompt, images: [], jsonMode: true });
+    '{ "mintage": "Official mintage figure", "composition": "Single exact metal composition & weight", "designer": "Obverse & reverse designers", "midGradeAud": 0.0, "uncGradeAud": 0.0, "howToSpot": "Identification & mintmark/error spot guide", "detailPhotos": [] }'
+  ).join('\n');
+  return await callGemini({ prompt, images: new Array(), jsonMode: true });
 }
 
 async function aiPreloadFullAuList(allEntries, onProgress) {
@@ -421,14 +458,15 @@ async function aiPreloadFullAuList(allEntries, onProgress) {
     const compact = chunk.map((e) => ({
       key: e.key,
       system: e.system,
-      title: e.year + ' ' + e.denomination + ' ' + e.label + (e.mintmark && e.mintmark !== 'None' ? ' (' + e.mintmark + ')' : ''),
+      title: e.label + (e.mintmark && e.mintmark !== 'None' ? ' (' + e.mintmark + ')' : ''),
       needsCloseups: Boolean(e.isDistinctDesign || e.entryType !== 'standard' || (e.mintmark && e.mintmark !== 'None'))
     }));
     const prompt = Array.of(
-      'Populate complete numismatic reference data in AUSTRALIAN DOLLARS (AUD) for every Australian coin/set below.',
-      'For any entry where "needsCloseups" is true (mintmarks, overdates, errors, commemoratives, UNC, or Proof), provide a clear "howToSpot" identification guide and up to 2 direct Wikimedia Commons or public coin image URLs in "detailPhotos" (showing the coin and/or mintmark/overdate location) if well known, else empty array.',
+      'Populate complete numismatic reference data in US DOLLARS (USD) for every Australian coin/set below.',
+      'COMPOSITION RULE: Always give ONE exact metal composition & purity for that specific coin (e.g. "Silver .925", "Silver .999", "Gold .917", "Aluminium-Bronze", "Cupro-Nickel", "Bronze") — NEVER write dual purities like "Silver .925 / .999" and NEVER include "(<$50 Face)".',
+      'PHOTO RULE: For entries where "needsCloseups" is true, include a clear "howToSpot" identification guide AND 1–2 direct Wikimedia Commons file URLs formatted as "https://wikimedia.org<Exact_Filename.jpg>" in "detailPhotos".',
       JSON.stringify(compact),
-      'Return JSON array: [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
+      'Return JSON array (prices in USD): [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
     ).join('\n');
 
     const res = await callGemini({ prompt, images: new Array(), jsonMode: true, forcePaid: true });
@@ -533,54 +571,58 @@ async function aiEnrichCustomAuEntries(customEntries, onProgress) {
 }
 
 async function aiFetchLiveSpotAndFxUsd({ totalGoldOz = 0, totalSilverOz = 0 } = {}) {
-  const t0 = Date.now();
-  let goldSpot = 0;
-  let silverSpot = 0;
-  let fx = 0;
-
+  beginApiCall();
   try {
-    const [fxRes, auRes, agRes] = await Promise.all([
-      fetch('https://' + Array.of('open', 'er-api', 'com').join('.') + '/v6/latest/USD'),
-      fetch('https://' + Array.of('api', 'gold-api', 'com').join('.') + '/price/XAU'),
-      fetch('https://' + Array.of('api', 'gold-api', 'com').join('.') + '/price/XAG')
-    ]);
-    if (fxRes.ok) {
-      const fxJson = await fxRes.json();
-      fx = Number(fxJson && fxJson.rates && fxJson.rates.AUD) || 0;
-    }
-    if (auRes.ok) {
-      const auJson = await auRes.json();
-      goldSpot = Number(auJson && auJson.price) || 0;
-    }
-    if (agRes.ok) {
-      const agJson = await agRes.json();
-      silverSpot = Number(agJson && agJson.price) || 0;
-    }
-  } catch (err) {
-    if (typeof logDebug === 'function') await logDebug('FX_ERR', 'Primary feed error: ' + (err && err.message));
-  }
+    const t0 = Date.now();
+    let goldSpot = 0;
+    let silverSpot = 0;
+    let fx = 0;
 
-  if (!fx) {
     try {
-      const backupFx = await fetch('https://' + Array.of('api', 'frankfurter', 'app').join('.') + '/latest?from=USD&to=AUD');
-      if (backupFx.ok) {
-        const bJson = await backupFx.json();
-        fx = Number(bJson && bJson.rates && bJson.rates.AUD) || 0;
+      const [fxRes, auRes, agRes] = await Promise.all([
+        fetch('https://' + Array.of('open', 'er-api', 'com').join('.') + '/v6/latest/USD'),
+        fetch('https://' + Array.of('api', 'gold-api', 'com').join('.') + '/price/XAU'),
+        fetch('https://' + Array.of('api', 'gold-api', 'com').join('.') + '/price/XAG')
+      ]);
+      if (fxRes.ok) {
+        const fxJson = await fxRes.json();
+        fx = Number(fxJson && fxJson.rates && fxJson.rates.AUD) || 0;
       }
-    } catch (_) {}
-  }
+      if (auRes.ok) {
+        const auJson = await auRes.json();
+        goldSpot = Number(auJson && auJson.price) || 0;
+      }
+      if (agRes.ok) {
+        const agJson = await agRes.json();
+        silverSpot = Number(agJson && agJson.price) || 0;
+      }
+    } catch (err) {
+      if (typeof logDebug === 'function') await logDebug('FX_ERR', 'Primary feed error: ' + (err && err.message));
+    }
 
-  if (!fx) fx = Number(window.LIVE_USD_TO_AUD) || 1.54;
-  if (!goldSpot) goldSpot = Number(window.LIVE_GOLD_SPOT_USD) || 0;
-  if (!silverSpot) silverSpot = Number(window.LIVE_SILVER_SPOT_USD) || 0;
+    if (!fx) {
+      try {
+        const backupFx = await fetch('https://' + Array.of('api', 'frankfurter', 'app').join('.') + '/latest?from=USD&to=AUD');
+        if (backupFx.ok) {
+          const bJson = await backupFx.json();
+          fx = Number(bJson && bJson.rates && bJson.rates.AUD) || 0;
+        }
+      } catch (_) {}
+    }
 
-  const elapsed = Date.now() - t0;
-  if (typeof logDebug === 'function') {
-    await logDebug('FX_SPOT', 'Live Feed in ' + elapsed + 'ms | Gold US$' + goldSpot.toFixed(2) + '/oz | Silver US$' + silverSpot.toFixed(2) + '/oz | USD->AUD ' + fx.toFixed(4));
+    if (!fx) fx = Number(window.LIVE_USD_TO_AUD) || 1.54;
+    if (!goldSpot) goldSpot = Number(window.LIVE_GOLD_SPOT_USD) || 0;
+    if (!silverSpot) silverSpot = Number(window.LIVE_SILVER_SPOT_USD) || 0;
+
+    const elapsed = Date.now() - t0;
+    if (typeof logDebug === 'function') {
+      await logDebug('FX_SPOT', 'Live Feed in ' + elapsed + 'ms | Gold US$' + goldSpot.toFixed(2) + '/oz | Silver US$' + silverSpot.toFixed(2) + '/oz | USD->AUD ' + fx.toFixed(4));
+    }
+    return { goldSpotUsdPerOz: goldSpot, silverSpotUsdPerOz: silverSpot, usdToAudRate: fx };
+  } finally {
+    endApiCall();
   }
-  return { goldSpotUsdPerOz: goldSpot, silverSpotUsdPerOz: silverSpot, usdToAudRate: fx };
 }
-
 
 async function aiCheckRamReleasesPreview(sinceIsoDate) {
   const sinceLabel = sinceIsoDate ? sinceIsoDate.slice(0, 10) : '2026-12-01';
