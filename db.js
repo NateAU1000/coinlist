@@ -48,9 +48,28 @@ function getMetalBadgeClass(metalStr) {
   return 'bg-slate-100 text-slate-600 border-slate-200';
 }
 
-function formatMoney(val) {
-  const n = Math.round(Number(val) || 0);
+window.LIVE_USD_TO_AUD = 1.54;
+window.LIVE_GOLD_SPOT_USD = 0;
+window.LIVE_SILVER_SPOT_USD = 0;
+
+function formatMoney(usdVal) {
+  const rate = Number(window.LIVE_USD_TO_AUD) || 1.54;
+  const n = Math.round((Number(usdVal) || 0) * rate);
   return '$' + n.toLocaleString('en-AU');
+}
+
+function computeItemBullionUsd(item) {
+  const oz = Number(item.fineWeightOz) || 0;
+  if (oz <= 0) return { goldBullionUsd: 0, silverBullionUsd: 0, bullionUsd: 0 };
+  const m = String(item.metal || '').toLowerCase();
+  const goldSpot = Number(window.LIVE_GOLD_SPOT_USD) || 0;
+  const silverSpot = Number(window.LIVE_SILVER_SPOT_USD) || 0;
+  const isGold = m.includes('gold') || m.includes('ducat') || m.includes('sovereign');
+  const isSilver = m.includes('silver');
+  const goldBullionUsd = isGold && goldSpot > 0 ? Number((oz * goldSpot).toFixed(2)) : (Number(item.goldBullionUsd) || Number(item.goldBullionAud) || 0);
+  const silverBullionUsd = isSilver && silverSpot > 0 ? Number((oz * silverSpot).toFixed(2)) : (Number(item.silverBullionUsd) || Number(item.silverBullionAud) || 0);
+  const bullionUsd = Number((goldBullionUsd + silverBullionUsd).toFixed(2)) || Number(item.bullionUsd) || Number(item.bullionAud) || 0;
+  return { goldBullionUsd, silverBullionUsd, bullionUsd };
 }
 
 function resolveListThumbnail(item) {
@@ -75,21 +94,21 @@ async function setSetting(key, value) {
 async function logDebug(tag, message, meta = null) {
   try {
     const now = Date.now();
-    const cutoff = now - 5 * 60 * 1000;
+    const cutoff = now - 60 * 60 * 1000;
     const raw = await getSetting('debugLogs', new Array());
     const recent = (Array.isArray(raw) ? raw : new Array()).filter((e) => (e && e.ts ? e.ts >= cutoff : false));
     const stamp = new Date(now).toTimeString().slice(0, 8);
     const detail = meta ? ' | ' + (typeof meta === 'string' ? meta : JSON.stringify(meta)) : '';
     recent.push({ ts: now, line: '[' + stamp + '] [' + tag + '] ' + message + detail });
-    await setSetting('debugLogs', recent.slice(-150));
+    await setSetting('debugLogs', recent.slice(-300));
   } catch (_) {}
 }
 
 async function getDebugLogText() {
-  const cutoff = Date.now() - 5 * 60 * 1000;
+  const cutoff = Date.now() - 60 * 60 * 1000;
   const raw = await getSetting('debugLogs', new Array());
   const recent = (Array.isArray(raw) ? raw : new Array()).filter((e) => (e && e.ts ? e.ts >= cutoff : false));
-  return recent.length ? recent.map((e) => e.line).join('\n') : 'No debug events recorded in the last 5 minutes.';
+  return recent.length ? recent.map((e) => e.line).join('\n') : 'No debug events recorded in the last 1 hour.';
 }
 
 async function ensurePersistentStorage() {
