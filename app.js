@@ -503,12 +503,13 @@ async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideH
     processedExtras.push(await autoCropDataUrl(rawEx, 'rect', exTier));
   }
 
-  const parsedYear = parseInt(ai.year, 10) || 0;
+    const parsedYear = parseInt(ai.year, 10) || 0;
   const isPreDecimal = (parsedYear > 0 && parsedYear < 1966) || /halfpenny|penny|threepence|sixpence|shilling|florin|crown|sovereign/i.test(ai.denomination || '');
+  let catalogHit = null;
 
   if (ai.checklistKey && (ai.country || '').toLowerCase() === 'australia' && db.auChecklist) {
-    const exists = await db.auChecklist.get(ai.checklistKey);
-    if (!exists) {
+    catalogHit = await db.auChecklist.get(ai.checklistKey);
+    if (!catalogHit) {
       await db.auChecklist.put({
         key: ai.checklistKey,
         system: isPreDecimal ? 'PreDecimal' : 'Decimal',
@@ -525,6 +526,15 @@ async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideH
         updatedAt: new Date().toISOString()
       });
     }
+  }
+
+  const resolvedMintage = (catalogHit && catalogHit.mintage) ? catalogHit.mintage : (ai.mintage || '');
+  const resolvedMetal = (catalogHit && catalogHit.composition && !catalogHit.composition.includes('/')) ? catalogHit.composition : (ai.metal || '');
+  const fxRate = Number(window.LIVE_USD_TO_AUD) || 1.54;
+  let resolvedFaceUsd = Number(ai.faceValueAud) || 0;
+  if ((ai.category === 'banknote' || subjectType === 'rect') && String(ai.country || '').toLowerCase() === 'australia') {
+    const faceMatch = String(ai.denomination || ai.title || '').match(/\$(1|2|5|10|20|50|100)\b/);
+    if (faceMatch) resolvedFaceUsd = Number((Number(faceMatch.at(1)) / fxRate).toFixed(2));
   }
 
   const origSummary = [
@@ -547,22 +557,22 @@ async function buildItemFromAiScan(capture, subjectType, batchId = '', overrideH
     isSetItem: ai.category === 'set',
     serialNumber: ai.serialNumber || '',
     signatures: ai.signatures || '',
-    faceValueAud: Number(ai.faceValueAud) || 0,
+    faceValueAud: resolvedFaceUsd,
     country: ai.country || 'Australia',
     denomination: ai.denomination || '',
     year: String(ai.year || ''),
     mintmark: ai.mintmark || 'Unknown',
     mintmarkVerified: Boolean(ai.mintmarkVerified),
     mintmarkGuide: ai.mintmarkGuide || null,
-    mintage: ai.mintage || '',
+    mintage: resolvedMintage,
     rarity: ai.rarity || 'Common',
     grade: ai.grade || 'VF 20',
-    metal: ai.metal || '',
+    metal: resolvedMetal,
     fineWeightOz: Number(ai.fineWeightOz) || 0,
-    goldBullionAud: computeItemBullionUsd(ai).goldBullionUsd,
-    silverBullionAud: computeItemBullionUsd(ai).silverBullionUsd,
-    bullionAud: computeItemBullionUsd(ai).bullionUsd,
-    valueAud: Math.max(Number(ai.valueAud) || 0, computeItemBullionUsd(ai).bullionUsd),
+    goldBullionAud: computeItemBullionUsd({ ...ai, metal: resolvedMetal }).goldBullionUsd,
+    silverBullionAud: computeItemBullionUsd({ ...ai, metal: resolvedMetal }).silverBullionUsd,
+    bullionAud: computeItemBullionUsd({ ...ai, metal: resolvedMetal }).bullionUsd,
+    valueAud: Math.max(Number(ai.valueAud) || 0, computeItemBullionUsd({ ...ai, metal: resolvedMetal }).bullionUsd),
     checklistKey: ai.checklistKey || '',
     subItems: ai.subItems || new Array(),
     pendingErrors: ai.pendingErrors || new Array(),
@@ -2002,17 +2012,40 @@ async function renderEditItemDetailsView(uuid) {
   ));
 }
 
+function computeRepricedUsdValues(itemObj, aiRes) {
+  const melt = computeItemBullionUsd(itemObj);
+  const liveBullionUsd = melt.bullionUsd;
+  const aiBullionUsd = Number(aiRes.bullionAud) || 0;
+  const aiValueUsd = Number(aiRes.valueAud) || Number(itemObj.valueAud) || 0;
+
+  let calculatedValueUsd = aiValueUsd;
+  if (liveBullionUsd > 0 && aiBullionUsd > 0) {
+    const pctDiff = Math.abs(liveBullionUsd - aiBullionUsd) / aiBullionUsd;
+    if (pctDiff > 0.025) {
+      const numismaticPremiumUsd = Math.max(0, aiValueUsd - aiBullionUsd);
+      calculatedValueUsd = Number((liveBullionUsd + numismaticPremiumUsd).toFixed(2));
+    }
+  }
+  const finalValueUsd = Math.max(liveBullionUsd, calculatedValueUsd);
+  return {
+    goldBullionUsd: melt.goldBullionUsd || Number(aiRes.goldBullionAud) || 0,
+    silverBullionUsd: melt.silverBullionUsd || Number(aiRes.silverBullionAud) || 0,
+    bullionUsd: liveBullionUsd || aiBullionUsd,
+    valueUsd: finalValueUsd
+  };
+}
+
 async function runUnifiedRegradeAndReprice(uuid) {
   const item = await db.items.where('uuid').equals(uuid).first();
   if (!item) return;
   try {
+    await refreshLiveBullionAndFx();
     const doRegrade = Boolean(item.needsRegrade || item.isUnprocessed);
     showToast(doRegrade ? 'Re-identifying, re-grading & re-pricing in AUD...' : 'Re-pricing live AUD values...', 10000);
     const res = await aiRegradeAndRepriceItem(item, { regradeAllowed: doRegrade });
     const nextMetal = doRegrade ? (res.metal || item.metal) : item.metal;
     const nextOz = doRegrade && res.fineWeightOz !== undefined ? Number(res.fineWeightOz) : item.fineWeightOz;
-    const melt = computeItemBullionUsd({ ...item, ...res, metal: nextMetal, fineWeightOz: nextOz });
-    const nextVal = Math.max(Number(res.valueAud) || item.valueAud, melt.bullionUsd);
+    const priced = computeRepricedUsdValues({ ...item, ...res, metal: nextMetal, fineWeightOz: nextOz }, res);
     await saveCollectionItem({
       ...item,
       title: doRegrade ? (res.title || item.title) : item.title,
@@ -2027,14 +2060,14 @@ async function runUnifiedRegradeAndReprice(uuid) {
       grade: doRegrade ? (res.grade || item.grade) : item.grade,
       mintage: doRegrade ? (res.mintage || item.mintage) : item.mintage,
       rarity: doRegrade ? (res.rarity || item.rarity) : item.rarity,
-      goldBullionAud: melt.goldBullionUsd,
-      silverBullionAud: melt.silverBullionUsd,
-      bullionAud: melt.bullionUsd,
-      valueAud: nextVal,
+      goldBullionAud: priced.goldBullionUsd,
+      silverBullionAud: priced.silverBullionUsd,
+      bullionAud: priced.bullionUsd,
+      valueAud: priced.valueUsd,
       notes: doRegrade ? (res.notes || item.notes) : item.notes,
       needsRegrade: false
     });
-    showToast('Updated: ' + formatMoney(nextVal));
+    showToast('Updated: ' + formatMoney(priced.valueUsd));
     renderApp();
   } catch (err) {
     showToast(err.message || 'AI update failed.');
@@ -2063,14 +2096,16 @@ async function getLiveAuChecklist() {
           const y = parseInt(cur.year, 10) || 0;
           const fixedSys = (y > 0 && y < 1966) ? 'PreDecimal' : cur.system;
           const needsImgSync = (!cur.image || cur.image.startsWith('data:image/svg+xml')) && !catEntry.image.startsWith('data:image/svg+xml');
-          const needsTypeSync = cur.entryType !== catEntry.entryType || cur.label !== catEntry.label || cur.composition !== catEntry.composition;
+          const hasValidAiComp = cur.composition && !cur.composition.includes('<$50') && !cur.composition.includes('/');
+          const cleanComp = hasValidAiComp ? cur.composition : catEntry.composition;
+          const needsTypeSync = cur.entryType !== catEntry.entryType || cur.label !== catEntry.label || cur.composition !== cleanComp;
           if (fixedSys !== cur.system || needsImgSync || needsTypeSync) {
             toPut.push({
               ...cur,
               system: fixedSys,
               label: catEntry.label,
               shortLabel: catEntry.shortLabel,
-              composition: catEntry.composition,
+              composition: cleanComp,
               entryType: catEntry.entryType,
               isDistinctDesign: catEntry.isDistinctDesign,
               image: needsImgSync ? catEntry.image : cur.image,
@@ -2540,14 +2575,16 @@ async function renderAuNeededDetailView(key) {
 
   if (entry.detailPhotos && entry.detailPhotos.length) {
     root.appendChild(
-      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, [
+      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, Array.of(
         el('div', { className: 'text-xs font-bold text-slate-900', text: '🔍 Mintmark & Variety Reference Photos (Tap to Zoom)' }),
-        el('div', { className: 'grid grid-cols-2 gap-2' }, entry.detailPhotos.map((url, idx) =>
-          el('div', { className: 'aspect-square coin-well rounded-xl overflow-hidden border border-slate-600 cursor-zoom-in', onclick: () => openPhotoInspector(url, entry.label + ' Detail ' + (idx + 1)) }, [
-            imgEl(url, 'w-full h-full object-contain', entry.fallbackImage)
-          ])
-        ))
-      ])
+        el('div', { className: 'grid grid-cols-2 gap-2' }, entry.detailPhotos.map((url, idx) => {
+          const thumbNode = imgEl(url, 'w-full h-full object-contain', entry.fallbackImage);
+          return el('div', {
+            className: 'aspect-square coin-well rounded-xl overflow-hidden border border-slate-600 cursor-zoom-in',
+            onclick: () => openPhotoInspector(thumbNode.src || url, entry.label + ' Detail ' + (idx + 1))
+          }, Array.of(thumbNode));
+        }))
+      ))
     );
   }
 
@@ -2880,15 +2917,14 @@ async function runBulkRepriceItems(targetItems) {
     for (const u of updates) {
       const existing = targetItems.find((i) => i.uuid === u.uuid);
       if (!existing) continue;
-      const melt = computeItemBullionUsd(existing);
-      const nextVal = Math.max(Number(u.valueAud) || existing.valueAud, melt.bullionUsd);
+      const priced = computeRepricedUsdValues(existing, u);
       await saveCollectionItem({
         ...existing,
-        goldBullionAud: melt.goldBullionUsd || Number(u.goldBullionAud) || 0,
-        silverBullionAud: melt.silverBullionUsd || Number(u.silverBullionAud) || 0,
-        bullionAud: melt.bullionUsd || Number(u.bullionAud) || 0,
+        goldBullionAud: priced.goldBullionUsd,
+        silverBullionAud: priced.silverBullionUsd,
+        bullionAud: priced.bullionUsd,
         faceValueAud: Number(u.faceValueAud) || Number(existing.faceValueAud) || 0,
-        valueAud: nextVal
+        valueAud: priced.valueUsd
       });
     }
     showToast('Re-priced ' + updates.length + ' item(s) with live AUD rates!');
@@ -3012,9 +3048,21 @@ async function runAuPreloadEntries(targetEntries, markFullDone = false) {
     const now = new Date().toISOString();
     for (const row of enriched) {
       const existing = allCatalog.find((c) => c.key === row.key);
-      const photos = Array.isArray(row.detailPhotos) ? row.detailPhotos.filter(Boolean) : ((existing && existing.detailPhotos) || new Array());
+      const rawPhotos = Array.isArray(row.detailPhotos) ? row.detailPhotos.filter((u) => typeof u === 'string' && u.startsWith('http')) : new Array();
+      const photos = rawPhotos.length ? rawPhotos : ((existing && existing.detailPhotos) || new Array());
+      const cleanComp = String(row.composition || (existing && existing.composition) || '').replace(/\s*\(<\$50\s*Face\)/ig, '').trim();
       if (existing) {
-        await db.auChecklist.put({ ...existing, mintage: row.mintage || existing.mintage, composition: row.composition || existing.composition, designer: row.designer || existing.designer, priceAud: Number(row.priceAud) || existing.priceAud, uncPriceAud: Number(row.uncPriceAud) || existing.uncPriceAud, howToSpot: row.howToSpot || existing.howToSpot, detailPhotos: photos, updatedAt: now });
+        await db.auChecklist.put({
+          ...existing,
+          mintage: row.mintage || existing.mintage,
+          composition: cleanComp,
+          designer: row.designer || existing.designer,
+          priceAud: Number(row.priceAud) || existing.priceAud,
+          uncPriceAud: Number(row.uncPriceAud) || existing.uncPriceAud,
+          howToSpot: row.howToSpot || existing.howToSpot,
+          detailPhotos: photos,
+          updatedAt: now
+        });
       } else if (markFullDone && row.isNewDiscovered && row.key && row.label) {
         const sys = row.system === 'Proof' ? 'Proof' : 'Uncirculated';
         const denom = row.denomination || 'Set';
