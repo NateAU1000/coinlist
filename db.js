@@ -105,10 +105,9 @@ async function logDebug(tag, message, meta = null) {
 }
 
 async function getDebugLogText() {
-  const cutoff = Date.now() - 60 * 60 * 1000;
   const raw = await getSetting('debugLogs', new Array());
-  const recent = (Array.isArray(raw) ? raw : new Array()).filter((e) => (e && e.ts ? e.ts >= cutoff : false));
-  return recent.length ? recent.map((e) => e.line).join('\n') : 'No debug events recorded in the last 1 hour.';
+  const list = Array.isArray(raw) ? raw : new Array();
+  return list.length ? list.map((e) => e.line).join('\n') : 'No debug events recorded yet.';
 }
 
 async function ensurePersistentStorage() {
