@@ -57,23 +57,23 @@ const AU_DENOMINATIONS = {
     { id: '$1', name: '1 Dollar', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 7 },
     { id: '$2', name: '2 Dollars', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 8 }
   ),
-  Uncirculated: Array.of(
-    { id: 'Set', name: 'Uncirculated Sets', metal: 'Multi-Coin Set (<$50 Face)', color: '#38bdf8', ring: '#0284c7', order: 1 },
+    Uncirculated: Array.of(
+    { id: 'Set', name: 'Uncirculated Sets', metal: 'Multi-Coin Set', color: '#38bdf8', ring: '#0284c7', order: 1 },
     { id: '20c', name: '20c Uncirculated (Carded)', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 2 },
     { id: '50c', name: '50c Uncirculated (Carded)', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 3 },
     { id: '$1', name: '$1 Uncirculated (Carded)', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 4 },
     { id: '$2', name: '$2 Uncirculated (Carded)', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 5 },
-    { id: '$5', name: '$5 Uncirculated', metal: 'Al-Br / Bi-Metal / Silver', color: '#eab308', ring: '#a16207', order: 6 }
+    { id: '$5', name: '$5 Uncirculated', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 6 }
   )
 };
 AU_DENOMINATIONS.Proof = Array.of(
-  { id: 'Set', name: 'Proof Sets', metal: 'Proof Multi-Coin Set (<$50 Face)', color: '#a855f7', ring: '#6b21a8', order: 1 },
-  { id: '50c', name: '50c Proof', metal: 'Silver / Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 2 },
-  { id: '$1', name: '$1 Proof', metal: 'Silver / Al-Br', color: '#eab308', ring: '#a16207', order: 3 },
-  { id: '$2', name: '$2 Proof', metal: 'Silver / Al-Br', color: '#eab308', ring: '#a16207', order: 4 },
-  { id: '$5', name: '$5 Proof', metal: 'Silver / Bi-Metal / Al-Br', color: '#eab308', ring: '#a16207', order: 5 },
-  { id: '$10', name: '$10 Silver Proof', metal: 'Silver .925 / .999', color: '#f1f5f9', ring: '#64748b', order: 6 },
-  { id: '$20', name: '$20 Silver Proof', metal: 'Silver .925 / .999', color: '#f1f5f9', ring: '#64748b', order: 7 },
+  { id: 'Set', name: 'Proof Sets', metal: 'Proof Multi-Coin Set', color: '#a855f7', ring: '#6b21a8', order: 1 },
+  { id: '50c', name: '50c Proof', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 2 },
+  { id: '$1', name: '$1 Proof', metal: 'Silver .999', color: '#eab308', ring: '#a16207', order: 3 },
+  { id: '$2', name: '$2 Proof', metal: 'Silver .999', color: '#eab308', ring: '#a16207', order: 4 },
+  { id: '$5', name: '$5 Proof', metal: 'Silver .999', color: '#eab308', ring: '#a16207', order: 5 },
+  { id: '$10', name: '$10 Silver Proof', metal: 'Silver .925', color: '#f1f5f9', ring: '#64748b', order: 6 },
+  { id: '$20', name: '$20 Silver Proof', metal: 'Silver .999', color: '#f1f5f9', ring: '#64748b', order: 7 },
   { id: '$25', name: '$25 Silver Proof', metal: 'Silver .999', color: '#f1f5f9', ring: '#64748b', order: 8 }
 );
 
@@ -130,9 +130,10 @@ function buildStarterAuCatalogArray() {
       const title = parts.at(1);
       const price = parts.at(2) ? Number(parts.at(2)) : defaultP;
       const slug = title.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_|_$/g, '').slice(0, 26) + '_' + idx;
-      add({ key: 'AU_DEC_' + denom.replace('$', 'D').toUpperCase() + '_' + yr + '_' + slug, system: 'Decimal', denomination: denom, year: yr, label: yr + ' ' + title + ' ' + denom, shortLabel: title, entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: price });
+      add({ key: 'AU_DEC_' + denom.replace('$', 'D').toUpperCase() + '_' + yr + '_' + slug, system: 'Decimal', denomination: denom, year: yr, label: yr + ' ' + denom + ' ' + title, shortLabel: title, entryType: 'commemorative', isDistinctDesign: true, defaultPriceAud: price });
     });
   };
+
   const skip2c = new Set('1986 1987 1990'.split(' ').map(Number));
   for (let y = 1966; y <= 1991; y++) {
     if (y !== 1986) add({ key: 'AU_DEC_1C_' + y, system: 'Decimal', denomination: '1c', year: y, label: y + ' 1 Cent', defaultPriceAud: y === 1968 ? 4 : 1 });
@@ -402,11 +403,22 @@ function buildStarterAuCatalogArray() {
     const sys = parts.at(0);
     const denom = parts.at(1);
     const yr = parts.at(2);
-    const title = parts.at(3);
+    const rawTitle = parts.at(3);
     const price = parts.at(4);
-    const slug = title.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 24) + '_' + idx;
-    add({ key: 'AU_' + (sys === 'Proof' ? 'PRF' : 'UNC') + '_' + denom.replace('$', 'D').toUpperCase() + '_' + yr + '_' + slug, system: sys, denomination: denom, year: Number(yr), label: title, shortLabel: title, entryType: sys.toLowerCase(), isDistinctDesign: true, defaultPriceAud: Number(price) });
+    let cleanLabel = rawTitle;
+    if (denom !== 'Set') {
+      const escDenom = denom.replace('$', '\\$');
+      const stripped = rawTitle
+        .replace(new RegExp('^' + yr + '\\s*', 'i'), '')
+        .replace(new RegExp('\\b' + escDenom + '\\b', 'ig'), '')
+        .replace(/\s+/g, ' ')
+        .trim();
+      cleanLabel = yr + ' ' + denom + ' ' + stripped;
+    }
+    const slug = cleanLabel.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 24) + '_' + idx;
+    add({ key: 'AU_' + (sys === 'Proof' ? 'PRF' : 'UNC') + '_' + denom.replace('$', 'D').toUpperCase() + '_' + yr + '_' + slug, system: sys, denomination: denom, year: Number(yr), label: cleanLabel, shortLabel: cleanLabel, entryType: sys.toLowerCase(), isDistinctDesign: true, defaultPriceAud: Number(price) });
   });
+
 
   const sydneySports = '01 Aquatics,02 Athletics,03 Boxing,04 Canoe/Kayak,05 Hockey,06 Fencing,07 Badminton,08 Triathlon,09 Archery,10 Rowing,11 Judo,12 Handball,13 Gymnastics,14 Taekwondo,15 Basketball,16 Softball,17 Sailing,18 Volleyball,19 Modern Pentathlon,20 Football,21 Weightlifting,22 Tennis,23 Table Tennis,24 Shooting,25 Cycling,26 Equestrian,27 Baseball,28 Wrestling'.split(',');
   sydneySports.forEach((sp, idx) => {
