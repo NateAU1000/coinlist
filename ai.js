@@ -1,6 +1,4 @@
-// ai.js — Google Gemini API Service for CoinList (Rate-Limit Safe & Strict AUD)
-
-const GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite'];
+const GEMINI_MODELS = Array.of('gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite');
 
 function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -42,7 +40,8 @@ async function recordTokenUsage(tier, usageMeta) {
     stats.paidMonth += totTok;
     stats.paidAll += totTok;
     const usdCost = (inTok / 1000000) * 0.30 + (outTok / 1000000) * 2.50;
-    stats.paidCostAud = Number(((stats.paidCostAud || 0) + usdCost * 1.54).toFixed(4));
+    const rate = Number(window.LIVE_USD_TO_AUD) || 1.54;
+    stats.paidCostAud = Number(((stats.paidCostAud || 0) + usdCost * rate).toFixed(4));
   } else {
     stats.freeDay += totTok;
     stats.freeMonth += totTok;
@@ -59,11 +58,12 @@ async function getActiveApiRoutingState() {
     freeKey = legacyKey;
     await setSetting('geminiFreeApiKey', legacyKey);
   }
+  const overrideMode = await getSetting('debugApiOverride', 'auto');
   const fallbackUntil = await getSetting('paidFallbackActiveUntil', '');
   const stickyPaidActive = Boolean(fallbackUntil && new Date().toISOString() < fallbackUntil);
   if (fallbackUntil && !stickyPaidActive) await setSetting('paidFallbackActiveUntil', '');
-  const isPaidDefault = Boolean(paidKey && (!freeKey || stickyPaidActive));
-  return { freeKey, paidKey, stickyPaidActive, isPaidDefault };
+  const isPaidDefault = overrideMode === 'paid' ? Boolean(paidKey) : overrideMode === 'free' ? false : Boolean(paidKey && (!freeKey || stickyPaidActive));
+  return { freeKey, paidKey, stickyPaidActive, isPaidDefault, overrideMode };
 }
 
 async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
@@ -75,13 +75,12 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
     for (let attempt = 0; attempt < 2; attempt++) {
       const t0 = Date.now();
       if (typeof logDebug === 'function') await logDebug('AI_REQ', tier.toUpperCase() + ' -> ' + model + ' (try ' + (attempt + 1) + ')');
+      const genCfg = { temperature: 0.2, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) };
+      if (!model.includes('lite')) genCfg.thinkingConfig = { thinkingBudget: 512 };
       const res = await fetch(endpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: Array.of({ parts }),
-          generationConfig: { temperature: 0.2, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) }
-        })
+        body: JSON.stringify({ contents: Array.of({ parts }), generationConfig: genCfg })
       });
       const elapsed = Date.now() - t0;
       if (res.ok) {
@@ -102,7 +101,8 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
         }
         const rateErr = new Error('RATE_LIMIT_429: Google AI quota reached.');
         rateErr.isRateLimit = true;
-        throw rateErr;
+        lastError = rateErr;
+        break;
       }
       if (res.status === 503 || res.status === 500 || res.status === 502) {
         lastError = new Error('Google AI servers temporarily busy (' + res.status + ').');
@@ -121,8 +121,8 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
   throw lastError;
 }
 
-async function callGemini({ prompt, images = new Array(), jsonMode = true, forcePaid = false }) {
-  const { freeKey, paidKey, isPaidDefault } = await getActiveApiRoutingState();
+async function callGemini({ prompt, images = new Array(), jsonMode = true, forcePaid = false, ignoreDebugOverride = false }) {
+  const { freeKey, paidKey, isPaidDefault, overrideMode } = await getActiveApiRoutingState();
   if (!freeKey && !paidKey) {
     throw new Error('Missing Google AI API key. Tap the Settings gear (top right) to add your key.');
   }
@@ -135,7 +135,17 @@ async function callGemini({ prompt, images = new Array(), jsonMode = true, force
     const mimeMatch = meta.match(/:(.*?);/);
     parts.push({ inline_data: { mime_type: mimeMatch ? mimeMatch.at(1) : 'image/jpeg', data: b64 } });
   }
-  if (typeof logDebug === 'function') await logDebug('AI_ROUTE', 'Images: ' + (parts.length - 1) + ' | forcePaid=' + forcePaid + ' | isPaidDefault=' + isPaidDefault);
+  const effectiveOverride = ignoreDebugOverride ? 'auto' : overrideMode;
+  if (typeof logDebug === 'function') await logDebug('AI_ROUTE', 'Images: ' + (parts.length - 1) + ' | override=' + effectiveOverride + ' | forcePaid=' + forcePaid);
+
+  if (effectiveOverride === 'free') {
+    if (!freeKey) throw new Error('Free Key Override is selected, but no Free API key is entered.');
+    return await executeGeminiWithKey(freeKey, 'free', parts, jsonMode);
+  }
+  if (effectiveOverride === 'paid') {
+    if (!paidKey) throw new Error('Paid Key Override is selected, but no Paid API key is entered.');
+    return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
+  }
   if (paidKey && (forcePaid || isPaidDefault)) {
     return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
   }
@@ -152,6 +162,7 @@ async function callGemini({ prompt, images = new Array(), jsonMode = true, force
     throw err;
   }
 }
+
 
 async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subjectType = 'coin', overrideHints = '', forcePaid = false }) {
   const sideCount = [frontImage, backImage].filter(Boolean).length;
@@ -186,8 +197,8 @@ async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subject
     '- Country naming: Always use "US" for United States coins/notes (e.g. "1921 US Morgan Dollar"), and "UK" for ALL British coins/notes across all eras (e.g. "1935 UK Crown Silver Jubilee", "2016 UK £2 Shakespeare") UNLESS it is a distinct regional/territorial variety such as a Scottish £1 ("1984 UK £1 Scottish Thistle") or Crown Dependency ("Jersey", "Guernsey", "Isle of Man"). For all other countries use the concise English country noun ("Australia", "Austria", "Canada", "New Zealand"), never demonyms like "Australian" or "Austrian".',
     '- Omit the word "Coin" from titles (write "2024 Australia $1", NOT "2024 Australia $1 Coin").',
     '- Omit monarch names on standard circulating issues unless the release specifically commemorates a Royal Visit, Coronation, Jubilee, or Royal Wedding.',
-    'CURRENCY RULES — ALL monetary figures MUST be in AUSTRALIAN DOLLARS (AUD), NOT USD:',
-    '- Convert live gold and silver spot prices into AUD per troy ounce (using current USD/AUD ~ 1.52+ so 1 oz gold is ~$4,100–$4,600+ AUD and 0.1106 oz gold 1 Ducat melt is ~$480–$530+ AUD, never USD).',
+    'CURRENCY RULES — ALL monetary figures MUST be in US DOLLARS (USD), NOT AUD:',
+    '- Return live gold and silver melt values and numismatic market values strictly in US DOLLARS (USD). The app converts USD to AUD automatically using live exchange rates.',
     'Return JSON with this exact schema:',
     '{',
     '  "title": "Standardized title e.g. 2024 Australia $1, 1921 US Morgan Dollar, 2016 UK £2 Shakespeare, or 1915 Austria 4 Ducat",',
@@ -261,9 +272,9 @@ async function aiRegradeAndRepriceItem(item, { regradeAllowed = true } = {}) {
     '- Owner Special Details (HIGHEST PRIORITY OVERRIDE — if this specifies denomination like 4 Ducat, metal like solid gold, year, error, or grade, rewrite title, year, denomination, metal, fineWeightOz, and grade to match it; if empty, determine fresh from photos): ' + (hasSpecial ? item.specialDetails.trim() : 'None (re-determine accurately from photos)'),
     '- Current Metal & Fine Weight: ' + (item.metal || 'Unknown') + ', ' + (item.fineWeightOz || 0) + ' troy oz',
     '- Standard Title Rule: Format title as [Year] [Country] [Denomination] [Theme/Variety], using "US" for United States and "UK" for British coins (except distinct regional/Scottish varieties), and never appending "Coin".',
-    'For banknotes, calculate "faceValueAud" in AUD (Australian decimal $1–$100 notes at face value, or current international notes converted to AUD; 0 otherwise).',
+    'For banknotes, calculate "faceValueAud" in USD (Australian decimal $1–$100 notes converted to USD, or current international notes converted to USD; 0 otherwise).',
     'If Special Details indicate forgery/counterfeit, classify grade as Counterfeit and set bullionAud to 0 unless precious metal is explicitly confirmed.',
-    'ALL DOLLAR VALUES MUST BE IN AUSTRALIAN DOLLARS (AUD), NEVER USD.',
+    'ALL DOLLAR VALUES MUST BE IN US DOLLARS (USD) — the app multiplies by the live USD-to-AUD exchange rate automatically.',
     'Return JSON:',
     '{',
     '  "title": "Updated full title reflecting any Special Details overrides",',
@@ -317,12 +328,12 @@ async function aiBulkRevalueCollection(items, onProgress) {
       specialDetails: it.specialDetails || ''
     }));
 
-    const prompt = [
-      'Using live gold and silver spot prices in AUSTRALIAN DOLLARS (AUD, NOT USD) and current Australian numismatic market prices in AUD, recalculate goldBullionAud, silverBullionAud, bullionAud, faceValueAud (for redeemable Australian/world banknotes in AUD, else 0), and valueAud for each item below. Respect confirmedMintmark, confirmedErrors, and specialDetails as hard facts:',
+    const prompt = Array.of(
+      'Using live gold and silver spot prices in US DOLLARS (USD) and current numismatic market prices in USD, recalculate goldBullionAud, silverBullionAud, bullionAud, faceValueAud (for redeemable Australian/world banknotes converted to USD, else 0), and valueAud in USD for each item below. Respect confirmedMintmark, confirmedErrors, aiNotes, and specialDetails as hard facts:',
       JSON.stringify(summaryList),
-      'Return JSON array:',
+      'Return JSON array (all values in USD):',
       '[{ "uuid": "...", "goldBullionAud": 0.0, "silverBullionAud": 0.0, "bullionAud": 0.0, "faceValueAud": 0.0, "valueAud": 0.0 }]'
-    ].join('\n');
+    ).join('\n');
 
     const res = await callGemini({ prompt, images: [], jsonMode: true, forcePaid });
     if (Array.isArray(res)) updates.push(...res);
@@ -515,5 +526,30 @@ async function aiEnrichCustomAuEntries(customEntries, onProgress) {
   ].join('\n');
   const res = await callGemini({ prompt, images: [], jsonMode: true });
   return Array.isArray(res) ? res : [];
+}
+
+async function aiFetchLiveSpotAndFxUsd({ totalGoldOz = 0, totalSilverOz = 0 } = {}) {
+  const prompt = Array.of(
+    'Return current live spot prices in USD per troy ounce for Gold and Silver, plus the current live USD to AUD exchange rate (1 USD = ? AUD).',
+    'Collection weights context: Gold ' + Number(totalGoldOz).toFixed(4) + ' oz, Silver ' + Number(totalSilverOz).toFixed(4) + ' oz.',
+    'Return strictly JSON: { "goldSpotUsdPerOz": 0.0, "silverSpotUsdPerOz": 0.0, "usdToAudRate": 0.0 }'
+  ).join('\n');
+  const res = await callGemini({ prompt, images: new Array(), jsonMode: true });
+  const goldSpot = Number(res.goldSpotUsdPerOz) || 0;
+  const silverSpot = Number(res.silverSpotUsdPerOz) || 0;
+  const fx = Number(res.usdToAudRate) || 1.54;
+  if (typeof logDebug === 'function') await logDebug('FX_SPOT', 'Gold US$' + goldSpot + '/oz | Silver US$' + silverSpot + '/oz | USD->AUD ' + fx);
+  return { goldSpotUsdPerOz: goldSpot, silverSpotUsdPerOz: silverSpot, usdToAudRate: fx };
+}
+
+async function aiCheckRamReleasesPreview(sinceIsoDate) {
+  const sinceLabel = sinceIsoDate ? sinceIsoDate.slice(0, 10) : '2026-12-01';
+  const prompt = Array.of(
+    'List new Australian legal-tender coins and multi-coin sets released by the Royal Australian Mint (RAM) since ' + sinceLabel + ' (excluding bullion coins, Chinese Lunar coins, and PNC stamp/coin covers, and excluding coins/sets with individual coin face value over $50).',
+    'For each release return ONLY year, denomination, name, and releaseType ("Proof", "UNC", or "Circulation").',
+    'Return JSON array: [{ "year": "2027", "denomination": "$1", "name": "Official Release Name", "releaseType": "Proof | UNC | Circulation" }]'
+  ).join('\n');
+  const res = await callGemini({ prompt, images: new Array(), jsonMode: true });
+  return Array.isArray(res) ? res : new Array();
 }
 
