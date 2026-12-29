@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.json?v=5" />
   <title>CoinList</title>
   <script>
-    var APP_VERSION = '31';
+    var APP_VERSION = '32';
     window.onerror = function(msg, url, line) {
       var box = document.getElementById('err-banner');
       if (box) {
@@ -49,11 +49,11 @@
         <span class="font-bold text-lg tracking-tight text-slate-900">CoinList</span>
       </div>
       <div class="flex items-center gap-1.5">
-        <span id="online-pill" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online
-        </span>
         <span id="processing-pill" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1">
           <span class="w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse"></span> Processing
+        </span>
+        <span id="online-pill" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+          <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online
         </span>
         <span id="sync-pill" onclick="openSettingsModal()" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 cursor-pointer">
           iCloud: Off
