@@ -295,9 +295,15 @@ window.addEventListener('online', updateHeaderStatus);
 window.addEventListener('offline', updateHeaderStatus);
 
 function navigateTop(tab) {
+function navigateTop(tab) {
+  const settingsModal = document.getElementById('settings-modal');
+  if (settingsModal && !settingsModal.classList.contains('hidden')) {
+    settingsModal.classList.add('hidden');
+    settingsModal.replaceChildren();
+  }
   if (APP_STATE.topTab === 'add' && tab !== 'add') stopCameraStream(false);
   APP_STATE.topTab = tab;
-  APP_STATE.navStack = [];
+  APP_STATE.navStack = new Array();
   window.scrollTo(0, 0);
   renderApp();
 }
@@ -318,13 +324,14 @@ function popView() {
   });
 }
 
-
 function renderHeaderChrome() {
   const left = document.getElementById('header-left');
   if (!left) return;
-  if (APP_STATE.navStack.length > 0) {
+  const topView = APP_STATE.navStack.at(-1);
+  const isDebug = topView && topView.screen === 'initDebug';
+  if (APP_STATE.navStack.length > 0 && !isDebug) {
     left.replaceChildren(
-      el('button', { className: 'flex items-center gap-1 text-blue-600 font-semibold text-sm py-1 pr-2 active:opacity-70', onclick: popView }, ['‹ Back'])
+      el('button', { className: 'flex items-center gap-1 text-blue-600 font-semibold text-sm py-1 pr-2 active:opacity-70', onclick: popView }, Array.of('‹ Back'))
     );
   } else {
     left.replaceChildren(
@@ -3054,7 +3061,10 @@ async function openSettingsModal() {
     style: 'padding-top: calc(env(safe-area-inset-top) + 10px);'
   }, Array.of(
     el('div', { className: 'max-w-[390px] mx-auto flex items-center justify-between' }, Array.of(
-      el('button', { className: 'flex items-center gap-1 text-blue-600 font-semibold text-sm py-1 pr-2 active:opacity-70', onclick: closeSettingsModal }, Array.of('‹ Back')),
+      el('div', { className: 'flex items-center gap-2' }, Array.of(
+        el('span', { className: 'w-5 h-5 rounded-full bg-amber-400 border border-amber-500 inline-block shadow-inner' }),
+        el('span', { className: 'font-bold text-lg tracking-tight text-slate-900', text: 'CoinList' })
+      )),
       el('div', { className: 'flex items-center gap-1.5' }, Array.of(
         el('span', { className: (isBusy ? '' : 'hidden ') + 'processing-pill-clone text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1' }, Array.of(
           el('span', { className: 'w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse' }),
