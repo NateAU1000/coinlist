@@ -312,8 +312,12 @@ function pushView(viewObj) {
 function popView() {
   const popped = APP_STATE.navStack.pop();
   const targetScroll = popped ? popped.savedScrollY : 0;
-  renderApp().then(() => { requestAnimationFrame(() => window.scrollTo(0, targetScroll)); });
+  renderApp().then(() => {
+    requestAnimationFrame(() => window.scrollTo(0, targetScroll));
+    if (popped && popped.screen === 'initDebug') openSettingsModal();
+  });
 }
+
 
 function renderHeaderChrome() {
   const left = document.getElementById('header-left');
@@ -2525,6 +2529,31 @@ async function parseAndAddMissingAuCoins(rawText, fetchAiSpecs) {
   }
 }
 
+function filterValidRealImageUrls(urls) {
+  const candidates = (Array.isArray(urls) ? urls : new Array()).filter(
+    (u) => typeof u === 'string' && u.startsWith('http') && !/wikipedia\.org|wikimedia\.org/i.test(u)
+  );
+  if (!candidates.length) return Promise.resolve(new Array());
+  return Promise.all(
+    candidates.map(
+      (url) =>
+        new Promise((resolve) => {
+          const probe = new Image();
+          const timer = setTimeout(() => { probe.src = ''; resolve(''); }, 6000);
+          probe.onload = () => {
+            clearTimeout(timer);
+            resolve(probe.naturalWidth > 40 && probe.naturalHeight > 40 ? url : '');
+          };
+          probe.onerror = () => {
+            clearTimeout(timer);
+            resolve('');
+          };
+          probe.src = url;
+        })
+    )
+  ).then((res) => Array.from(new Set(res.filter(Boolean))));
+}
+
 async function renderAuNeededDetailView(key) {
   const catalog = await getLiveAuChecklist();
   const entry = catalog.find((c) => c.key === key);
@@ -2533,34 +2562,57 @@ async function renderAuNeededDetailView(key) {
   const titleEl = el('h1', { className: 'font-extrabold text-base text-slate-900 leading-tight cursor-pointer select-text', text: entry.label });
   const auSearchLabel = /^australian?\b/i.test(entry.label) ? entry.label : 'Australian ' + entry.label;
   attachTitleTapAndSearch(titleEl, auSearchLabel);
+  const existingRealPhotos = (Array.isArray(entry.detailPhotos) ? entry.detailPhotos : new Array()).filter(
+    (u) => typeof u === 'string' && u.startsWith('http') && !/wikipedia\.org|wikimedia\.org/i.test(u)
+  );
+  const heroIsRect = entry.denomination === 'Set' && entry.image && entry.image.startsWith('http');
 
-  const root = el('div', { className: 'space-y-3 pb-4' }, [
-    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs text-center space-y-2' }, [
-      el('div', { className: 'w-44 h-44 mx-auto coin-well rounded-full overflow-hidden border-2 border-slate-600 shadow-inner cursor-zoom-in', onclick: () => openPhotoInspector(entry.image, entry.label) }, [imgEl(entry.image, 'w-full h-full coin-circle', entry.fallbackImage)]),
+  const root = el('div', { className: 'space-y-3 pb-4' }, Array.of(
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs text-center space-y-2' }, Array.of(
+      el('div', {
+        className: (heroIsRect ? 'w-52 h-40 rounded-2xl' : 'w-44 h-44 rounded-full') + ' mx-auto coin-well overflow-hidden border-2 border-slate-600 shadow-inner cursor-zoom-in',
+        onclick: () => openPhotoInspector(entry.image, entry.label)
+      }, Array.of(imgEl(entry.image, 'w-full h-full ' + (heroIsRect ? 'object-contain' : 'coin-circle'), entry.fallbackImage))),
       titleEl,
       el('div', { className: 'text-xs text-slate-500', text: (entry.system === 'PreDecimal' ? 'Pre-Decimal' : entry.system) + ' • ' + entry.denomination + ' • Year: ' + entry.year + (entry.mintmark && entry.mintmark !== 'None' ? ' • Mint: ' + entry.mintmark : '') }),
       el('div', { className: 'text-[10px] text-slate-400', text: 'Tap title to copy • Double-tap to Google search' })
-    ]),
-    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, [
-      el('div', { className: 'flex items-center justify-between' }, [
+    )),
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2.5' }, Array.of(
+      el('div', { className: 'flex items-center justify-between' }, Array.of(
         el('span', { className: 'text-xs font-bold text-slate-900', text: 'Estimated Purchase Cost (AUD)' }),
         el('button', {
           className: 'px-2.5 py-1 rounded-lg bg-blue-50 text-blue-700 border border-blue-200 text-[11px] font-semibold active:bg-blue-100',
           text: '✨ AI Specs',
           onclick: async () => {
             try {
-              showToast('Fetching specs & detail photos in AUD...', 10000);
+              showToast('Fetching specs & reference photos...', 10000);
               const specs = await aiFetchNeededCoinSpecs(entry);
-              const photos = Array.isArray(specs.detailPhotos) ? specs.detailPhotos.filter(Boolean) : (entry.detailPhotos || []);
-              if (db.auChecklist) {
-                await db.auChecklist.put({ ...entry, mintage: specs.mintage || entry.mintage, composition: specs.composition || entry.composition, designer: specs.designer || entry.designer, priceAud: Number(specs.midGradeAud) || entry.priceAud, uncPriceAud: Number(specs.uncGradeAud) || entry.uncPriceAud, howToSpot: specs.howToSpot || entry.howToSpot, detailPhotos: photos, updatedAt: new Date().toISOString() });
+              let finalPhotos = existingRealPhotos;
+              if (!finalPhotos.length) {
+                finalPhotos = await filterValidRealImageUrls(specs.detailPhotos);
               }
-              showToast('Specs & AUD pricing updated!');
+              const cleanComp = String(specs.composition || entry.composition || '').replace(/\s*\(<\$50\s*Face\)/ig, '').trim();
+              const nextHeroImg = finalPhotos.length ? finalPhotos.at(0) : entry.image;
+              if (db.auChecklist) {
+                await db.auChecklist.put({
+                  ...entry,
+                  mintage: specs.mintage || entry.mintage,
+                  composition: cleanComp,
+                  designer: specs.designer || entry.designer,
+                  priceAud: Number(specs.midGradeAud) || entry.priceAud,
+                  uncPriceAud: Number(specs.uncGradeAud) || entry.uncPriceAud,
+                  howToSpot: specs.howToSpot || entry.howToSpot,
+                  detailPhotos: finalPhotos,
+                  image: nextHeroImg,
+                  updatedAt: new Date().toISOString()
+                });
+              }
+              showToast('Specs & pricing updated!');
               renderApp();
             } catch (err) { showToast(err.message || 'Could not fetch specs.'); }
           }
         })
-      ]),
+      )),
       el('div', { className: 'grid grid-cols-2 gap-2' }, [
         el('div', { className: 'bg-slate-50 rounded-xl p-2.5 border border-slate-100' }, [el('div', { className: 'text-[10px] text-slate-400', text: 'Circulated / Mid-Grade' }), el('div', { className: 'font-extrabold text-sm text-slate-900', text: formatMoney(entry.priceAud) })]),
         el('div', { className: 'bg-slate-50 rounded-xl p-2.5 border border-slate-100' }, [el('div', { className: 'text-[10px] text-slate-400', text: 'UNC / Proof Grade' }), el('div', { className: 'font-extrabold text-sm text-emerald-700', text: formatMoney(entry.uncPriceAud || entry.priceAud * 3) })])
@@ -2573,16 +2625,36 @@ async function renderAuNeededDetailView(key) {
     ])
   ]);
 
-  if (entry.detailPhotos && entry.detailPhotos.length) {
+  if (existingRealPhotos.length) {
     root.appendChild(
       el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, Array.of(
         el('div', { className: 'text-xs font-bold text-slate-900', text: '🔍 Mintmark & Variety Reference Photos (Tap to Zoom)' }),
-        el('div', { className: 'grid grid-cols-2 gap-2' }, entry.detailPhotos.map((url, idx) => {
-          const thumbNode = imgEl(url, 'w-full h-full object-contain', entry.fallbackImage);
-          return el('div', {
-            className: 'aspect-square coin-well rounded-xl overflow-hidden border border-slate-600 cursor-zoom-in',
-            onclick: () => openPhotoInspector(thumbNode.src || url, entry.label + ' Detail ' + (idx + 1))
-          }, Array.of(thumbNode));
+        el('div', { className: 'grid grid-cols-2 gap-2' }, existingRealPhotos.map((url, idx) => {
+          const thumbNode = el('img', { src: url, className: 'w-full h-full object-contain' });
+          const cardWrap = el('div', {
+            className: 'relative aspect-square coin-well rounded-xl overflow-hidden border border-slate-600 cursor-zoom-in',
+            onclick: () => openPhotoInspector(url, entry.label + ' Detail ' + (idx + 1))
+          }, Array.of(
+            thumbNode,
+            el('button', {
+              className: 'absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center shadow-md active:scale-90',
+              text: '✕',
+              ariaLabel: 'Delete reference photo',
+              onclick: async (e) => {
+                e.stopPropagation();
+                if (!window.confirm('Remove this reference photo?')) return;
+                const remaining = existingRealPhotos.filter((_, i) => i !== idx);
+                const nextHero = remaining.length ? remaining.at(0) : (entry.fallbackImage || entry.image);
+                if (db.auChecklist) {
+                  await db.auChecklist.put({ ...entry, detailPhotos: remaining, image: nextHero, updatedAt: new Date().toISOString() });
+                }
+                showToast('Reference photo removed');
+                renderApp();
+              }
+            })
+          ));
+          thumbNode.onerror = () => { cardWrap.remove(); };
+          return cardWrap;
         }))
       ))
     );
@@ -2973,12 +3045,33 @@ async function openSettingsModal() {
 
   const zipInput = el('input', { type: 'file', accept: '.zip', className: 'hidden', onchange: async (e) => { const f = e.target.files && e.target.files.at(0); if (!f) return; try { await importCollectionZip(f, (msg) => showToast(msg, 8000)); showToast('Backup restored!'); openSettingsModal(); renderApp(); } catch (err) { showToast(err.message || 'ZIP restore failed.'); } e.target.value = ''; } });
 
+  const isOnline = navigator.onLine;
+  const syncLabelMap = { initial_install: 'Off', off: 'Off', minimal: 'Minimal', partial: 'Partial', full: 'Full' };
+  const isBusy = (Number(window._activeApiCalls) || 0) > 0;
+
+  const settingsHeader = el('header', {
+    className: 'sticky top-0 z-30 bg-[#F8FAFC]/95 backdrop-blur border-b border-slate-200/80 px-4 py-2.5',
+    style: 'padding-top: calc(env(safe-area-inset-top) + 10px);'
+  }, Array.of(
+    el('div', { className: 'max-w-[390px] mx-auto flex items-center justify-between' }, Array.of(
+      el('button', { className: 'flex items-center gap-1 text-blue-600 font-semibold text-sm py-1 pr-2 active:opacity-70', onclick: closeSettingsModal }, Array.of('‹ Back')),
+      el('div', { className: 'flex items-center gap-1.5' }, Array.of(
+        el('span', { className: (isBusy ? '' : 'hidden ') + 'processing-pill-clone text-[11px] font-semibold px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1' }, Array.of(
+          el('span', { className: 'w-1.5 h-1.5 rounded-full bg-rose-600 animate-pulse' }),
+          ' Processing'
+        )),
+        el('span', { className: isOnline ? 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1' : 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700 border border-amber-200 flex items-center gap-1' }, Array.of(
+          el('span', { className: 'w-1.5 h-1.5 rounded-full ' + (isOnline ? 'bg-emerald-500' : 'bg-amber-500') }),
+          isOnline ? ' Online' : ' Offline'
+        )),
+        el('span', { className: 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200', text: 'iCloud: ' + (syncLabelMap[activeMode] || 'Off') })
+      ))
+    ))
+  ));
+
+  modal.appendChild(settingsHeader);
   modal.appendChild(
-    el('div', { className: 'max-w-sm mx-auto px-4 py-4 space-y-4 pb-16' }, Array.of(
-      el('div', { className: 'flex items-center justify-between' }, Array.of(
-        el('div', {}, Array.of(el('h2', { className: 'font-extrabold text-lg text-slate-900', text: 'CoinList • Settings' }), el('div', { className: 'text-xs text-slate-500', text: 'Phase 1 • iPhone 16e Optimized' }))),
-        el('button', { className: 'px-3 py-1.5 rounded-full bg-blue-50 text-blue-600 text-xs font-bold', text: 'Done', onclick: closeSettingsModal })
-      )),
+    el('div', { className: 'max-w-[390px] mx-auto px-3.5 pt-3 space-y-3.5 pb-16' }, Array.of(
       el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3' }, Array.of(
         el('div', { className: 'flex items-center justify-between' }, Array.of(el('span', { className: 'font-bold text-sm text-slate-900', text: '☁️ iCloud Sync' }), el('span', { className: 'text-xs font-bold px-2 py-0.5 rounded-full bg-blue-50 text-blue-700', text: 'Active: ' + activeMode.toUpperCase() }))),
         el('input', { type: 'range', min: 0, max: 3, step: 1, value: activeIdx, className: 'w-full accent-slate-900', oninput: async (e) => { await setSetting('syncState', { ...state, mode: SYNC_TIERS.at(Number(e.target.value)) }); await updateHeaderStatus(); openSettingsModal(); } }),
@@ -3044,14 +3137,18 @@ function closeSettingsModal() {
 async function runAuPreloadEntries(targetEntries, markFullDone = false) {
   await withScreenWakeLock(async () => {
     const allCatalog = await getLiveAuChecklist();
-    const enriched = await aiPreloadFullAuList(targetEntries, (msg) => showToast(msg, 12000));
+    const enriched = await aiPreloadFullAuList(targetEntries, (msg) => showToast(msg, 12000), markFullDone);
     const now = new Date().toISOString();
     for (const row of enriched) {
       const existing = allCatalog.find((c) => c.key === row.key);
-      const rawPhotos = Array.isArray(row.detailPhotos) ? row.detailPhotos.filter((u) => typeof u === 'string' && u.startsWith('http')) : new Array();
-      const photos = rawPhotos.length ? rawPhotos : ((existing && existing.detailPhotos) || new Array());
       const cleanComp = String(row.composition || (existing && existing.composition) || '').replace(/\s*\(<\$50\s*Face\)/ig, '').trim();
       if (existing) {
+        const curPhotos = (Array.isArray(existing.detailPhotos) ? existing.detailPhotos : new Array()).filter(
+          (u) => typeof u === 'string' && u.startsWith('http') && !/wikipedia\.org|wikimedia\.org/i.test(u)
+        );
+        const photos = curPhotos.length ? curPhotos : await filterValidRealImageUrls(row.detailPhotos);
+        const isGenericStd = existing.image && existing.image.startsWith('./images/std-');
+        const nextHeroImg = (!isGenericStd && photos.length) ? photos.at(0) : existing.image;
         await db.auChecklist.put({
           ...existing,
           mintage: row.mintage || existing.mintage,
@@ -3061,13 +3158,15 @@ async function runAuPreloadEntries(targetEntries, markFullDone = false) {
           uncPriceAud: Number(row.uncPriceAud) || existing.uncPriceAud,
           howToSpot: row.howToSpot || existing.howToSpot,
           detailPhotos: photos,
+          image: nextHeroImg,
           updatedAt: now
         });
       } else if (markFullDone && row.isNewDiscovered && row.key && row.label) {
         const sys = row.system === 'Proof' ? 'Proof' : 'Uncirculated';
         const denom = row.denomination || 'Set';
         const svg = buildCoinSvg({ denom, label: row.year || '', sub: row.label, badge: sys === 'Proof' ? 'PROOF' : 'UNC' });
-        await db.auChecklist.put({ key: row.key, system: sys, denomination: denom, year: String(row.year || ''), mintmark: 'None', label: row.label, shortLabel: row.label, entryType: sys.toLowerCase(), isDistinctDesign: true, priceAud: Number(row.priceAud) || 25, uncPriceAud: Number(row.uncPriceAud) || 40, mintage: row.mintage || '', composition: row.composition || '', designer: row.designer || '', howToSpot: row.howToSpot || '', detailPhotos: photos, image: svg, fallbackImage: svg, isCustomScanned: true, updatedAt: now });
+        const photos = await filterValidRealImageUrls(row.detailPhotos);
+        await db.auChecklist.put({ key: row.key, system: sys, denomination: denom, year: String(row.year || ''), mintmark: 'None', label: row.label, shortLabel: row.label, entryType: sys.toLowerCase(), isDistinctDesign: true, priceAud: Number(row.priceAud) || 25, uncPriceAud: Number(row.uncPriceAud) || 40, mintage: row.mintage || '', composition: cleanComp, designer: row.designer || '', howToSpot: row.howToSpot || '', detailPhotos: photos, image: photos.at(0) || svg, fallbackImage: svg, isCustomScanned: true, updatedAt: now });
       }
     }
     if (markFullDone) await setSetting('auListPreloadedAt', now);
@@ -3075,7 +3174,6 @@ async function runAuPreloadEntries(targetEntries, markFullDone = false) {
     renderApp();
   });
 }
-
 async function renderInitDebugView() {
   const routing = await getActiveApiRoutingState();
   const hasAnyKey = Boolean(routing.freeKey || routing.paidKey);
