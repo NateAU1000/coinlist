@@ -1,4 +1,4 @@
-const GEMINI_MODELS = Array.of('gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-2.5-flash-lite');
+const GEMINI_MODELS = Array.of('gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-flash-lite-latest');
 
 function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -8,15 +8,13 @@ window._activeApiCalls = 0;
 
 function beginApiCall() {
   window._activeApiCalls = (Number(window._activeApiCalls) || 0) + 1;
-  const pill = document.getElementById('processing-pill');
-  if (pill) pill.classList.remove('hidden');
+  document.querySelectorAll('#processing-pill, .processing-pill-clone').forEach((el) => el.classList.remove('hidden'));
 }
 
 function endApiCall() {
   window._activeApiCalls = Math.max(0, (Number(window._activeApiCalls) || 0) - 1);
   if (window._activeApiCalls === 0) {
-    const pill = document.getElementById('processing-pill');
-    if (pill) pill.classList.add('hidden');
+    document.querySelectorAll('#processing-pill, .processing-pill-clone').forEach((el) => el.classList.add('hidden'));
   }
 }
 
@@ -92,7 +90,8 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
       const t0 = Date.now();
       if (typeof logDebug === 'function') await logDebug('AI_REQ', tier.toUpperCase() + ' -> ' + model + ' (try ' + (attempt + 1) + ')');
       const genCfg = { temperature: 0.2, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) };
-      if (!model.includes('lite')) genCfg.thinkingConfig = { thinkingBudget: 512 };
+      if (model.startsWith('gemini-3')) genCfg.thinkingConfig = { thinkingLevel: 'low' };
+      else if (!model.includes('lite')) genCfg.thinkingConfig = { thinkingBudget: 512 };
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 90000);
       let res;
@@ -435,19 +434,30 @@ async function aiNoodleCheck({ snapshotImage, denomination, ownedItems, catalogE
   return { ...detected, flag, reason, bestOwnedGrade };
 }
 
+const AU_REF_HIERARCHY_LINES = Array.of(
+  'REFERENCE SOURCE HIERARCHY FOR SPECS (Mintage, Composition, Designers):',
+  '1. Primary: Royal Australian Mint (ramint.gov.au)',
+  '2. Secondary: Online Coin Club (onlinecoin.club/Coins/Country/Australia/)',
+  '3. Tertiary: Numista (https://numista.com)',
+  'COMPOSITION RULE: State ONE exact metal alloy & purity for this specific coin (e.g. "Silver .925", "Silver .999", "Gold .917", "Aluminium-Bronze", "Cupro-Nickel", "Bronze") — NEVER write two different purities like "Silver .925 / .999" and never include "(<$50 Face)".',
+  'PHOTO SOURCE HIERARCHY (NEVER use Wikipedia or Wikimedia URLs):',
+  '- For Pre-Decimal coins and non-Proof (Circulation & UNC) coins in 1c, 2c, 5c, 10c, 20c, 50c, $1, $2 denominations: use direct image URLs from onlinecoin.club first, falling back to ramint.gov.au or https://numista.com.',
+  '- For Proof coins, commemoratives, higher denominations ($5–$25), and all Multi-Coin Sets (Proof & UNC Sets): use direct image URLs from ramint.gov.au or https://numista.com (or onlinecoin.club where listed).',
+  '- Only include verified, direct image file URLs (.jpg/.png/.webp) in "detailPhotos" — if no verified direct image URL exists, return [] (empty array).'
+);
+
 async function aiFetchNeededCoinSpecs(entry) {
   const prompt = Array.of(
     'Provide accurate numismatic reference details in US DOLLARS (USD) for this Australian coin/set:',
     'System: ' + entry.system + ' (' + entry.denomination + ') | Year: ' + entry.year + ' — ' + entry.label + ' | Mintmark: ' + (entry.mintmark || 'None'),
-    'COMPOSITION RULE: State ONE exact metal alloy & purity for this specific issue (e.g. "Silver .925", "Silver .999", "Gold .917", "Aluminium-Bronze", "Cupro-Nickel", "Bronze") — NEVER write two different purities like "Silver .925 / .999" and never include "(<$50 Face)".',
-    'PHOTO RULE: For any mintmark, overdate, error, commemorative, UNC, or Proof issue, provide 1–2 direct Wikimedia Commons file URLs formatted as "https://wikimedia.org<Exact_Filename.jpg>" in "detailPhotos" (or empty array if none exists).',
-    'Return JSON:',
+    ...AU_REF_HIERARCHY_LINES,
+    'Return JSON (all prices in USD):',
     '{ "mintage": "Official mintage figure", "composition": "Single exact metal composition & weight", "designer": "Obverse & reverse designers", "midGradeAud": 0.0, "uncGradeAud": 0.0, "howToSpot": "Identification & mintmark/error spot guide", "detailPhotos": [] }'
   ).join('\n');
   return await callGemini({ prompt, images: new Array(), jsonMode: true });
 }
 
-async function aiPreloadFullAuList(allEntries, onProgress) {
+async function aiPreloadFullAuList(allEntries, onProgress, includeDiscovery = true) {
   const results = new Array();
   for (let i = 0; i < allEntries.length; i += 85) {
     if (i > 0) await sleepMs(2500);
@@ -458,13 +468,15 @@ async function aiPreloadFullAuList(allEntries, onProgress) {
     const compact = chunk.map((e) => ({
       key: e.key,
       system: e.system,
+      denomination: e.denomination,
+      year: e.year,
       title: e.label + (e.mintmark && e.mintmark !== 'None' ? ' (' + e.mintmark + ')' : ''),
       needsCloseups: Boolean(e.isDistinctDesign || e.entryType !== 'standard' || (e.mintmark && e.mintmark !== 'None'))
     }));
     const prompt = Array.of(
       'Populate complete numismatic reference data in US DOLLARS (USD) for every Australian coin/set below.',
-      'COMPOSITION RULE: Always give ONE exact metal composition & purity for that specific coin (e.g. "Silver .925", "Silver .999", "Gold .917", "Aluminium-Bronze", "Cupro-Nickel", "Bronze") — NEVER write dual purities like "Silver .925 / .999" and NEVER include "(<$50 Face)".',
-      'PHOTO RULE: For entries where "needsCloseups" is true, include a clear "howToSpot" identification guide AND 1–2 direct Wikimedia Commons file URLs formatted as "https://wikimedia.org<Exact_Filename.jpg>" in "detailPhotos".',
+      ...AU_REF_HIERARCHY_LINES,
+      'For entries where "needsCloseups" is true, include a clear "howToSpot" identification guide and verified direct photo URLs in "detailPhotos" (or [] if none).',
       JSON.stringify(compact),
       'Return JSON array (prices in USD): [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
     ).join('\n');
@@ -473,18 +485,17 @@ async function aiPreloadFullAuList(allEntries, onProgress) {
     if (Array.isArray(res)) results.push(...res);
   }
 
-  if (onProgress) onProgress('Discovering additional RAM & Perth Mint UNC & Proof releases (<$50)...');
+  if (!includeDiscovery) return results;
+
+  if (onProgress) onProgress('Discovering additional RAM & Perth Mint UNC & Proof releases...');
   await sleepMs(2000);
   const discoverPrompt = Array.of(
-    'List notable Royal Australian Mint (RAM) and Perth Mint non-circulating Uncirculated (UNC) and Proof single coins and multi-coin sets (1966–2026) that are iconic collector releases.',
+    'List notable Royal Australian Mint (RAM) and Perth Mint non-circulating Uncirculated (UNC) and Proof single coins and multi-coin sets (1966–2026) using ramint.gov.au, onlinecoin.club, and https://numista.com.',
     'STRICT INCLUSION & EXCLUSION RULES:',
     '- ONLY include Australian legal-tender issues where the face value of the coin (or EVERY coin in the set) is STRICTLY LESS THAN $50 (e.g., 5c, 10c, 20c, 50c, $1, $2, $5, $10, $20, $25, or Set).',
-    '- EXCLUDE all gold bullion coins.',
-    '- EXCLUDE all multi-year Perth Mint silver bullion series (Kookaburras, Kangaroos, Koalas, Wedge-Tailed Eagles, Emus, Swans).',
-    '- EXCLUDE all Chinese Lunar ("Year of the...") coins.',
-    '- EXCLUDE all joint Australia Post / RAM First Day Cover stamp & coin sets (PNCs).',
+    '- EXCLUDE all gold bullion coins, Perth Mint silver bullion series (Kookaburras, Kangaroos, Koalas, Eagles, Emus, Swans), Chinese Lunar coins, and PNC stamp/coin covers.',
     '- Keep Proof coins/sets in system "Proof" and non-proof Uncirculated coins/sets in system "Uncirculated".',
-    'Return JSON array of up to 60 major releases:',
+    'Return JSON array of up to 60 major releases (prices in USD, single exact composition, never Wikipedia URLs):',
     '[{ "key": "AU_UNC_OR_PRF_YYYY_SLUG", "system": "Uncirculated | Proof", "denomination": "Set | $25 | $20 | $10 | $5 | $2 | $1 | 50c | 20c", "year": "YYYY", "label": "Full Official Release Title", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
   ).join('\n');
   try {
@@ -500,7 +511,6 @@ async function aiPreloadFullAuList(allEntries, onProgress) {
 
   return results;
 }
-
 
 async function aiLoadNewAuListFromRam(neededEntries, existingKeys, lastCheckedDate, onProgress) {
   const priceUpdates = [];
