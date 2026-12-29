@@ -2622,8 +2622,8 @@ async function renderAuNeededDetailView(key) {
         el('div', {}, [el('span', { className: 'text-slate-400', text: 'Composition: ' }), el('b', { text: entry.composition || 'Standard' })]),
         entry.designer ? el('div', {}, [el('span', { className: 'text-slate-400', text: 'Designer: ' }), el('b', { text: entry.designer })]) : null
       ])
-    ])
-  ]);
+    ))
+  ));
 
   if (existingRealPhotos.length) {
     root.appendChild(
