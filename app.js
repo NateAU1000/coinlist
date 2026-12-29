@@ -327,8 +327,8 @@ function popView() {
 function renderHeaderChrome() {
   const left = document.getElementById('header-left');
   if (!left) return;
-  const topView = APP_STATE.navStack.at(-1);
-  const isDebug = topView && topView.screen === 'initDebug';
+  const topView = APP_STATE.navStack.length ? APP_STATE.navStack[APP_STATE.navStack.length - 1] : null;
+  const isDebug = Boolean(topView && topView.screen === 'initDebug');
   if (APP_STATE.navStack.length > 0 && !isDebug) {
     left.replaceChildren(
       el('button', { className: 'flex items-center gap-1 text-blue-600 font-semibold text-sm py-1 pr-2 active:opacity-70', onclick: popView }, Array.of('‹ Back'))
