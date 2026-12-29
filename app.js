@@ -295,7 +295,6 @@ window.addEventListener('online', updateHeaderStatus);
 window.addEventListener('offline', updateHeaderStatus);
 
 function navigateTop(tab) {
-function navigateTop(tab) {
   const settingsModal = document.getElementById('settings-modal');
   if (settingsModal && !settingsModal.classList.contains('hidden')) {
     settingsModal.classList.add('hidden');
