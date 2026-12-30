@@ -2535,29 +2535,38 @@ async function parseAndAddMissingAuCoins(rawText, fetchAiSpecs) {
   }
 }
 
-function filterValidRealImageUrls(urls) {
-  const candidates = (Array.isArray(urls) ? urls : new Array()).filter(
+async function filterValidRealImageUrls(urls, contextLabel = '') {
+  const rawList = Array.isArray(urls) ? urls : new Array();
+  const candidates = rawList.filter(
     (u) => typeof u === 'string' && u.startsWith('http') && !/wikipedia\.org|wikimedia\.org/i.test(u)
   );
-  if (!candidates.length) return Promise.resolve(new Array());
-  return Promise.all(
+  if (typeof logDebug === 'function' && (rawList.length || contextLabel)) {
+    await logDebug('IMG_PROBE', (contextLabel ? contextLabel + ' | ' : '') + 'raw=' + rawList.length + ' validCandidates=' + candidates.length, rawList.slice(0, 3));
+  }
+  if (!candidates.length) return new Array();
+  const probed = await Promise.all(
     candidates.map(
       (url) =>
         new Promise((resolve) => {
           const probe = new Image();
-          const timer = setTimeout(() => { probe.src = ''; resolve(''); }, 6000);
+          const timer = setTimeout(() => { probe.src = ''; resolve({ url, ok: false, reason: 'timeout' }); }, 7000);
           probe.onload = () => {
             clearTimeout(timer);
-            resolve(probe.naturalWidth > 40 && probe.naturalHeight > 40 ? url : '');
+            const ok = probe.naturalWidth > 40 && probe.naturalHeight > 40;
+            resolve({ url, ok, reason: probe.naturalWidth + 'x' + probe.naturalHeight });
           };
           probe.onerror = () => {
             clearTimeout(timer);
-            resolve('');
+            resolve({ url, ok: false, reason: 'onerror' });
           };
           probe.src = url;
         })
     )
-  ).then((res) => Array.from(new Set(res.filter(Boolean))));
+  );
+  if (typeof logDebug === 'function') {
+    await logDebug('IMG_RES', (contextLabel ? contextLabel + ' | ' : '') + probed.map((p) => (p.ok ? 'OK:' : 'FAIL(' + p.reason + '):') + p.url).join(' ; '));
+  }
+  return Array.from(new Set(probed.filter((p) => p.ok).map((p) => p.url)));
 }
 
 async function renderAuNeededDetailView(key) {
@@ -3143,43 +3152,62 @@ function closeSettingsModal() {
   updateHeaderStatus();
 }
 
+async function persistPreloadChunkRows(rows, allCatalog, markFullDone, nowIso) {
+  for (const row of rows) {
+    const existing = allCatalog.find((c) => c.key === row.key);
+    const cleanComp = String(row.composition || (existing && existing.composition) || '').replace(/\s*\(<\$50\s*Face\)/ig, '').trim();
+    if (existing) {
+      const curPhotos = (Array.isArray(existing.detailPhotos) ? existing.detailPhotos : new Array()).filter(
+        (u) => typeof u === 'string' && u.startsWith('http') && !/wikipedia\.org|wikimedia\.org/i.test(u)
+      );
+      const photos = curPhotos.length ? curPhotos : await filterValidRealImageUrls(row.detailPhotos, existing.label);
+      const isGenericStd = existing.image && existing.image.startsWith('./images/std-');
+      const nextHeroImg = (!isGenericStd && photos.length) ? photos.at(0) : existing.image;
+      await db.auChecklist.put({
+        ...existing,
+        mintage: row.mintage || existing.mintage,
+        composition: cleanComp,
+        designer: row.designer || existing.designer,
+        priceAud: Number(row.priceAud) || existing.priceAud,
+        uncPriceAud: Number(row.uncPriceAud) || existing.uncPriceAud,
+        howToSpot: row.howToSpot || existing.howToSpot,
+        detailPhotos: photos,
+        image: nextHeroImg,
+        updatedAt: nowIso
+      });
+    } else if (markFullDone && row.isNewDiscovered && row.key && row.label) {
+      const sys = row.system === 'Proof' ? 'Proof' : 'Uncirculated';
+      const denom = row.denomination || 'Set';
+      const svg = buildCoinSvg({ denom, label: row.year || '', sub: row.label, badge: sys === 'Proof' ? 'PROOF' : 'UNC' });
+      const photos = await filterValidRealImageUrls(row.detailPhotos, row.label);
+      await db.auChecklist.put({
+        key: row.key, system: sys, denomination: denom, year: String(row.year || ''), mintmark: 'None',
+        label: row.label, shortLabel: row.label, entryType: sys.toLowerCase(), isDistinctDesign: true,
+        priceAud: Number(row.priceAud) || 25, uncPriceAud: Number(row.uncPriceAud) || 40,
+        mintage: row.mintage || '', composition: cleanComp, designer: row.designer || '',
+        howToSpot: row.howToSpot || '', detailPhotos: photos, image: photos.at(0) || svg,
+        fallbackImage: svg, isCustomScanned: true, updatedAt: nowIso
+      });
+    }
+  }
+}
+
 async function runAuPreloadEntries(targetEntries, markFullDone = false) {
   await withScreenWakeLock(async () => {
     const allCatalog = await getLiveAuChecklist();
-    const enriched = await aiPreloadFullAuList(targetEntries, (msg) => showToast(msg, 12000), markFullDone);
     const now = new Date().toISOString();
-    for (const row of enriched) {
-      const existing = allCatalog.find((c) => c.key === row.key);
-      const cleanComp = String(row.composition || (existing && existing.composition) || '').replace(/\s*\(<\$50\s*Face\)/ig, '').trim();
-      if (existing) {
-        const curPhotos = (Array.isArray(existing.detailPhotos) ? existing.detailPhotos : new Array()).filter(
-          (u) => typeof u === 'string' && u.startsWith('http') && !/wikipedia\.org|wikimedia\.org/i.test(u)
-        );
-        const photos = curPhotos.length ? curPhotos : await filterValidRealImageUrls(row.detailPhotos);
-        const isGenericStd = existing.image && existing.image.startsWith('./images/std-');
-        const nextHeroImg = (!isGenericStd && photos.length) ? photos.at(0) : existing.image;
-        await db.auChecklist.put({
-          ...existing,
-          mintage: row.mintage || existing.mintage,
-          composition: cleanComp,
-          designer: row.designer || existing.designer,
-          priceAud: Number(row.priceAud) || existing.priceAud,
-          uncPriceAud: Number(row.uncPriceAud) || existing.uncPriceAud,
-          howToSpot: row.howToSpot || existing.howToSpot,
-          detailPhotos: photos,
-          image: nextHeroImg,
-          updatedAt: now
-        });
-      } else if (markFullDone && row.isNewDiscovered && row.key && row.label) {
-        const sys = row.system === 'Proof' ? 'Proof' : 'Uncirculated';
-        const denom = row.denomination || 'Set';
-        const svg = buildCoinSvg({ denom, label: row.year || '', sub: row.label, badge: sys === 'Proof' ? 'PROOF' : 'UNC' });
-        const photos = await filterValidRealImageUrls(row.detailPhotos);
-        await db.auChecklist.put({ key: row.key, system: sys, denomination: denom, year: String(row.year || ''), mintmark: 'None', label: row.label, shortLabel: row.label, entryType: sys.toLowerCase(), isDistinctDesign: true, priceAud: Number(row.priceAud) || 25, uncPriceAud: Number(row.uncPriceAud) || 40, mintage: row.mintage || '', composition: cleanComp, designer: row.designer || '', howToSpot: row.howToSpot || '', detailPhotos: photos, image: photos.at(0) || svg, fallbackImage: svg, isCustomScanned: true, updatedAt: now });
+    let totalSaved = 0;
+    const enriched = await aiPreloadFullAuList(
+      targetEntries,
+      (msg) => showToast(msg, 12000),
+      markFullDone,
+      async (chunkRows) => {
+        await persistPreloadChunkRows(chunkRows, allCatalog, markFullDone, now);
+        totalSaved += chunkRows.length;
       }
-    }
+    );
     if (markFullDone) await setSetting('auListPreloadedAt', now);
-    showToast('Pre-loaded ' + enriched.length + ' AU coin specs!');
+    showToast('Pre-loaded ' + (totalSaved || enriched.length) + ' AU coin specs!');
     renderApp();
   });
 }
@@ -3225,7 +3253,13 @@ async function renderInitDebugView() {
         onclick: async () => {
           try {
             const allCatalog = await getLiveAuChecklist();
-            await runAuPreloadEntries(allCatalog, true);
+            const unpopulated = allCatalog.filter((e) => {
+              const needsPhotos = Boolean(e.isDistinctDesign || e.entryType !== 'standard' || (e.mintmark && e.mintmark !== 'None'));
+              const hasPhotos = Array.isArray(e.detailPhotos) && e.detailPhotos.length > 0;
+              return !e.mintage || (needsPhotos && !hasPhotos);
+            });
+            if (!unpopulated.length) return showToast('All AU List entries already have specs & photos!');
+            await runAuPreloadEntries(unpopulated, true);
           } catch (err) { showToast(err.message || 'Full pre-load failed.'); }
         }
       })
