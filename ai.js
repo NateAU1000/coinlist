@@ -147,7 +147,7 @@ async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useG
       const errText = await res.text();
       if (typeof logDebug === 'function') await logDebug('AI_ERR', model + ' HTTP ' + res.status + ' in ' + elapsed + 'ms', errText.slice(0, 160));
       if (res.status === 429) {
-        const isDailyQuota = /per_day|daily|quota exceeded/i.test(errText) && !/per_minute/i.test(errText);
+        const isDailyQuota = useGoogleSearch || (/per_day|daily|quota exceeded|limit:\s*0/i.test(errText) && !/per_minute/i.test(errText));
         if (!isDailyQuota && attempt === 0) {
           if (typeof logDebug === 'function') await logDebug('AI_WAIT', '429 RPM limit — sleeping 4500ms before retry');
           await sleepMs(4500);
@@ -192,9 +192,21 @@ async function callGemini({ prompt, images = new Array(), jsonMode = true, force
     }
     const opts = { jsonMode, useGoogleSearch, lightThinking };
 
+    const runFreeWithSearchFallback = async () => {
+      try {
+        return await executeGeminiWithKey(freeKey, 'free', parts, opts);
+      } catch (freeErr) {
+        if (freeErr.isRateLimit && useGoogleSearch) {
+          if (typeof logDebug === 'function') await logDebug('AI_FALLBACK', 'Free Search Grounding 429 — retrying ungrounded (search=false)');
+          return await executeGeminiWithKey(freeKey, 'free', parts, { jsonMode, useGoogleSearch: false, lightThinking });
+        }
+        throw freeErr;
+      }
+    };
+
     if (effectiveOverride === 'free') {
       if (!freeKey) throw new Error('Free Key Override is selected, but no Free API key is entered.');
-      return await executeGeminiWithKey(freeKey, 'free', parts, opts);
+      return await runFreeWithSearchFallback();
     }
     if (effectiveOverride === 'paid') {
       if (!paidKey) throw new Error('Paid Key Override is selected, but no Paid API key is entered.');
@@ -204,7 +216,7 @@ async function callGemini({ prompt, images = new Array(), jsonMode = true, force
       return await executeGeminiWithKey(paidKey, 'paid', parts, opts);
     }
     try {
-      return await executeGeminiWithKey(freeKey, 'free', parts, opts);
+      return await runFreeWithSearchFallback();
     } catch (err) {
       if (err.isRateLimit && paidKey) {
         const { nextResetIso } = getPacificCycleInfo();
