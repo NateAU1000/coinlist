@@ -80,7 +80,23 @@ async function getActiveApiRoutingState() {
   return { freeKey, paidKey, stickyPaidActive, isPaidDefault, overrideMode };
 }
 
-async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
+function parseGroundedJson(rawText) {
+  const cleaned = String(rawText || '').replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
+  try { return JSON.parse(cleaned); } catch (_) {}
+  const firstArr = cleaned.indexOf('[');
+  const lastArr = cleaned.lastIndexOf(']');
+  const firstObj = cleaned.indexOf('{');
+  const lastObj = cleaned.lastIndexOf('}');
+  if (firstArr !== -1 && lastArr > firstArr && (firstObj === -1 || firstArr < firstObj)) {
+    return JSON.parse(cleaned.slice(firstArr, lastArr + 1));
+  }
+  if (firstObj !== -1 && lastObj > firstObj) {
+    return JSON.parse(cleaned.slice(firstObj, lastObj + 1));
+  }
+  throw new Error('Could not parse JSON from AI response: ' + cleaned.slice(0, 120));
+}
+
+async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useGoogleSearch = false, lightThinking = false } = {}) {
   const host = Array.of('generativelanguage', 'googleapis', 'com').join('.');
   let lastError = null;
   for (let i = 0; i < GEMINI_MODELS.length; i++) {
@@ -88,10 +104,17 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
     const endpoint = 'https://' + host + '/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
     for (let attempt = 0; attempt < 2; attempt++) {
       const t0 = Date.now();
-      if (typeof logDebug === 'function') await logDebug('AI_REQ', tier.toUpperCase() + ' -> ' + model + ' (try ' + (attempt + 1) + ')');
-      const genCfg = { temperature: 0.2, ...(jsonMode ? { responseMimeType: 'application/json' } : {}) };
-      if (model.startsWith('gemini-3')) genCfg.thinkingConfig = { thinkingLevel: 'low' };
-      else if (!model.includes('lite')) genCfg.thinkingConfig = { thinkingBudget: 512 };
+      if (typeof logDebug === 'function') {
+        await logDebug('AI_REQ', tier.toUpperCase() + ' -> ' + model + ' (try ' + (attempt + 1) + ', search=' + useGoogleSearch + ')');
+      }
+      const genCfg = { temperature: 0.15 };
+      if (jsonMode && !useGoogleSearch) genCfg.responseMimeType = 'application/json';
+      if (model.startsWith('gemini-3')) genCfg.thinkingConfig = { thinkingLevel: lightThinking ? 'minimal' : 'low' };
+      else if (!model.includes('lite')) genCfg.thinkingConfig = { thinkingBudget: lightThinking ? 0 : 512 };
+
+      const payload = { contents: Array.of({ parts }), generationConfig: genCfg };
+      if (useGoogleSearch) payload.tools = Array.of({ googleSearch: {} });
+
       const ctrl = new AbortController();
       const timer = setTimeout(() => ctrl.abort(), 90000);
       let res;
@@ -100,14 +123,14 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           signal: ctrl.signal,
-          body: JSON.stringify({ contents: Array.of({ parts }), generationConfig: genCfg })
+          body: JSON.stringify(payload)
         });
       } catch (netErr) {
         clearTimeout(timer);
         const isTimeout = netErr && netErr.name === 'AbortError';
         lastError = new Error(isTimeout ? 'AI request timed out after 90s.' : (netErr.message || 'Network error'));
         if (typeof logDebug === 'function') await logDebug('AI_ERR', model + (isTimeout ? ' TIMEOUT 90s' : ' NET_ERR'), lastError.message);
-        if (attempt === 0) { await sleepMs(2000); continue; }
+        if (attempt === 0 && !isTimeout) { await sleepMs(1500); continue; }
         break;
       }
       clearTimeout(timer);
@@ -115,9 +138,11 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
       if (res.ok) {
         const json = await res.json();
         await recordTokenUsage(tier, json.usageMetadata);
-        if (typeof logDebug === 'function') await logDebug('AI_OK', model + ' HTTP 200 in ' + elapsed + 'ms', json.usageMetadata || {});
-        const text = (json.candidates && json.candidates.at(0) && json.candidates.at(0).content && json.candidates.at(0).content.parts && json.candidates.at(0).content.parts.at(0) && json.candidates.at(0).content.parts.at(0).text) || '';
-        return jsonMode ? JSON.parse(text) : text;
+        const text = (json.candidates && json.candidates.at(0) && json.candidates.at(0).content && json.candidates.at(0).content.parts && json.candidates.at(0).content.parts.map((p) => p.text || '').join('')) || '';
+        if (typeof logDebug === 'function') {
+          await logDebug('AI_OK', model + ' HTTP 200 in ' + elapsed + 'ms', { tokens: json.usageMetadata || {}, preview: text.slice(0, 140) });
+        }
+        return jsonMode ? parseGroundedJson(text) : text;
       }
       const errText = await res.text();
       if (typeof logDebug === 'function') await logDebug('AI_ERR', model + ' HTTP ' + res.status + ' in ' + elapsed + 'ms', errText.slice(0, 160));
@@ -135,22 +160,17 @@ async function executeGeminiWithKey(apiKey, tier, parts, jsonMode) {
       }
       if (res.status === 503 || res.status === 500 || res.status === 502) {
         lastError = new Error('Google AI servers temporarily busy (' + res.status + ').');
-        if (attempt === 0) {
-          if (typeof logDebug === 'function') await logDebug('AI_WAIT', res.status + ' busy — sleeping 2500ms before retry');
-          await sleepMs(2500);
-          continue;
-        }
         break;
       }
       lastError = new Error('Gemini API Error (' + res.status + '): ' + errText.slice(0, 140));
-      if (res.status === 404) break;
+      if (res.status === 404 || res.status === 400) break;
       throw lastError;
     }
   }
   throw lastError;
 }
 
-async function callGemini({ prompt, images = new Array(), jsonMode = true, forcePaid = false, ignoreDebugOverride = false }) {
+async function callGemini({ prompt, images = new Array(), jsonMode = true, forcePaid = false, ignoreDebugOverride = false, useGoogleSearch = false, lightThinking = false, taskLabel = '' }) {
   beginApiCall();
   try {
     const { freeKey, paidKey, isPaidDefault, overrideMode } = await getActiveApiRoutingState();
@@ -167,28 +187,31 @@ async function callGemini({ prompt, images = new Array(), jsonMode = true, force
       parts.push({ inline_data: { mime_type: mimeMatch ? mimeMatch.at(1) : 'image/jpeg', data: b64 } });
     }
     const effectiveOverride = ignoreDebugOverride ? 'auto' : overrideMode;
-    if (typeof logDebug === 'function') await logDebug('AI_ROUTE', 'Images: ' + (parts.length - 1) + ' | override=' + effectiveOverride + ' | forcePaid=' + forcePaid);
+    if (typeof logDebug === 'function') {
+      await logDebug('AI_ROUTE', (taskLabel ? taskLabel + ' | ' : '') + 'Images=' + (parts.length - 1) + ' | override=' + effectiveOverride + ' | search=' + useGoogleSearch);
+    }
+    const opts = { jsonMode, useGoogleSearch, lightThinking };
 
     if (effectiveOverride === 'free') {
       if (!freeKey) throw new Error('Free Key Override is selected, but no Free API key is entered.');
-      return await executeGeminiWithKey(freeKey, 'free', parts, jsonMode);
+      return await executeGeminiWithKey(freeKey, 'free', parts, opts);
     }
     if (effectiveOverride === 'paid') {
       if (!paidKey) throw new Error('Paid Key Override is selected, but no Paid API key is entered.');
-      return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
+      return await executeGeminiWithKey(paidKey, 'paid', parts, opts);
     }
     if (paidKey && (forcePaid || isPaidDefault)) {
-      return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
+      return await executeGeminiWithKey(paidKey, 'paid', parts, opts);
     }
     try {
-      return await executeGeminiWithKey(freeKey, 'free', parts, jsonMode);
+      return await executeGeminiWithKey(freeKey, 'free', parts, opts);
     } catch (err) {
       if (err.isRateLimit && paidKey) {
         const { nextResetIso } = getPacificCycleInfo();
         await setSetting('paidFallbackActiveUntil', nextResetIso);
         if (typeof logDebug === 'function') await logDebug('AI_FALLBACK', 'Free 429 tripped — sticky-switched to Paid until ' + nextResetIso);
         if (typeof updateHeaderStatus === 'function') updateHeaderStatus();
-        return await executeGeminiWithKey(paidKey, 'paid', parts, jsonMode);
+        return await executeGeminiWithKey(paidKey, 'paid', parts, opts);
       }
       throw err;
     }
@@ -196,8 +219,6 @@ async function callGemini({ prompt, images = new Array(), jsonMode = true, force
     endApiCall();
   }
 }
-
-
 
 async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subjectType = 'coin', overrideHints = '', forcePaid = false }) {
   const sideCount = [frontImage, backImage].filter(Boolean).length;
@@ -436,34 +457,42 @@ async function aiNoodleCheck({ snapshotImage, denomination, ownedItems, catalogE
 
 const AU_REF_HIERARCHY_LINES = Array.of(
   'REFERENCE SOURCE HIERARCHY FOR SPECS (Mintage, Composition, Designers):',
-  '1. Primary: Royal Australian Mint (ramint.gov.au)',
-  '2. Secondary: Online Coin Club (onlinecoin.club/Coins/Country/Australia/)',
-  '3. Tertiary: Numista (https://numista.com)',
+  '1. Primary: ramint.gov.au',
+  '2. Secondary: onlinecoin.club',
+  '3. Tertiary: numista.com',
   'COMPOSITION RULE: State ONE exact metal alloy & purity for this specific coin (e.g. "Silver .925", "Silver .999", "Gold .917", "Aluminium-Bronze", "Cupro-Nickel", "Bronze") — NEVER write two different purities like "Silver .925 / .999" and never include "(<$50 Face)".',
-  'PHOTO SOURCE HIERARCHY (NEVER use Wikipedia or Wikimedia URLs):',
-  '- For Pre-Decimal coins and non-Proof (Circulation & UNC) coins in 1c, 2c, 5c, 10c, 20c, 50c, $1, $2 denominations: use direct image URLs from onlinecoin.club first, falling back to ramint.gov.au or https://numista.com.',
-  '- For Proof coins, commemoratives, higher denominations ($5–$25), and all Multi-Coin Sets (Proof & UNC Sets): use direct image URLs from ramint.gov.au or https://numista.com (or onlinecoin.club where listed).',
-  '- Only include verified, direct image file URLs (.jpg/.png/.webp) in "detailPhotos" — if no verified direct image URL exists, return [] (empty array).'
+  'PHOTO SOURCE HIERARCHY (Use Google Search on these domains; NEVER use Wikipedia/Wikimedia):',
+  '- For Pre-Decimal coins and non-Proof (Circulation & UNC) coins in 1c, 2c, 5c, 10c, 20c, 50c, $1, $2 denominations: search site:onlinecoin.club first, falling back to site:ramint.gov.au or site:numista.com.',
+  '- For Proof coins, commemoratives, higher denominations ($5–$25), and all Multi-Coin Sets (Proof & UNC Sets): search site:ramint.gov.au or site:numista.com (or site:onlinecoin.club where listed).',
+  '- Return ONLY direct image URLs (.jpg, .png, .webp) belonging to that EXACT coin/set in "detailPhotos" — if not 100% certain the image matches that exact coin/set, return [] (empty array).'
 );
 
 async function aiFetchNeededCoinSpecs(entry) {
   const prompt = Array.of(
-    'Provide accurate numismatic reference details in US DOLLARS (USD) for this Australian coin/set:',
+    'Use Google Search to find accurate numismatic reference details in US DOLLARS (USD) and exact coin photos for this Australian coin/set:',
     'System: ' + entry.system + ' (' + entry.denomination + ') | Year: ' + entry.year + ' — ' + entry.label + ' | Mintmark: ' + (entry.mintmark || 'None'),
     ...AU_REF_HIERARCHY_LINES,
-    'Return JSON (all prices in USD):',
+    'Return ONLY valid JSON (no markdown fences, all prices in USD):',
     '{ "mintage": "Official mintage figure", "composition": "Single exact metal composition & weight", "designer": "Obverse & reverse designers", "midGradeAud": 0.0, "uncGradeAud": 0.0, "howToSpot": "Identification & mintmark/error spot guide", "detailPhotos": [] }'
   ).join('\n');
-  return await callGemini({ prompt, images: new Array(), jsonMode: true });
+  return await callGemini({
+    prompt,
+    images: new Array(),
+    jsonMode: true,
+    useGoogleSearch: true,
+    lightThinking: true,
+    taskLabel: 'AI Specs: ' + entry.label
+  });
 }
 
-async function aiPreloadFullAuList(allEntries, onProgress, includeDiscovery = true) {
+async function aiPreloadFullAuList(allEntries, onProgress, includeDiscovery = true, onChunkDone = null) {
   const results = new Array();
-  for (let i = 0; i < allEntries.length; i += 85) {
-    if (i > 0) await sleepMs(2500);
-    const chunk = allEntries.slice(i, i + 85);
+  const CHUNK_SIZE = 10;
+  for (let i = 0; i < allEntries.length; i += CHUNK_SIZE) {
+    if (i > 0) await sleepMs(1500);
+    const chunk = allEntries.slice(i, i + CHUNK_SIZE);
     if (onProgress) {
-      onProgress('Pre-loading AU List specs ' + (i + 1) + '–' + Math.min(i + 85, allEntries.length) + ' of ' + allEntries.length + '...');
+      onProgress('Pre-loading AU List ' + (i + 1) + '–' + Math.min(i + CHUNK_SIZE, allEntries.length) + ' of ' + allEntries.length + '...');
     }
     const compact = chunk.map((e) => ({
       key: e.key,
@@ -474,40 +503,60 @@ async function aiPreloadFullAuList(allEntries, onProgress, includeDiscovery = tr
       needsCloseups: Boolean(e.isDistinctDesign || e.entryType !== 'standard' || (e.mintmark && e.mintmark !== 'None'))
     }));
     const prompt = Array.of(
-      'Populate complete numismatic reference data in US DOLLARS (USD) for every Australian coin/set below.',
+      'Use Google Search to populate complete numismatic reference data in US DOLLARS (USD) and exact coin/set image URLs for every Australian coin/set below.',
       ...AU_REF_HIERARCHY_LINES,
-      'For entries where "needsCloseups" is true, include a clear "howToSpot" identification guide and verified direct photo URLs in "detailPhotos" (or [] if none).',
+      'For entries where "needsCloseups" is true, include a clear "howToSpot" guide and up to 2 direct image URLs (.jpg/.png/.webp) of that exact coin/set in "detailPhotos" (or [] if not found).',
       JSON.stringify(compact),
-      'Return JSON array (prices in USD): [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
+      'Return ONLY valid JSON array (no markdown fences, prices in USD): [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
     ).join('\n');
 
-    const res = await callGemini({ prompt, images: new Array(), jsonMode: true, forcePaid: true });
-    if (Array.isArray(res)) results.push(...res);
+    const res = await callGemini({
+      prompt,
+      images: new Array(),
+      jsonMode: true,
+      forcePaid: true,
+      useGoogleSearch: true,
+      lightThinking: true,
+      taskLabel: 'Preload Chunk ' + (Math.floor(i / CHUNK_SIZE) + 1)
+    });
+    if (Array.isArray(res)) {
+      results.push(...res);
+      if (typeof onChunkDone === 'function') await onChunkDone(res);
+    }
   }
 
   if (!includeDiscovery) return results;
 
   if (onProgress) onProgress('Discovering additional RAM & Perth Mint UNC & Proof releases...');
-  await sleepMs(2000);
+  await sleepMs(1500);
   const discoverPrompt = Array.of(
-    'List notable Royal Australian Mint (RAM) and Perth Mint non-circulating Uncirculated (UNC) and Proof single coins and multi-coin sets (1966–2026) using ramint.gov.au, onlinecoin.club, and https://numista.com.',
+    'Use Google Search across ramint.gov.au, onlinecoin.club, and numista.com to list notable Royal Australian Mint (RAM) and Perth Mint non-circulating Uncirculated (UNC) and Proof single coins and multi-coin sets (1966–2026).',
     'STRICT INCLUSION & EXCLUSION RULES:',
     '- ONLY include Australian legal-tender issues where the face value of the coin (or EVERY coin in the set) is STRICTLY LESS THAN $50 (e.g., 5c, 10c, 20c, 50c, $1, $2, $5, $10, $20, $25, or Set).',
     '- EXCLUDE all gold bullion coins, Perth Mint silver bullion series (Kookaburras, Kangaroos, Koalas, Eagles, Emus, Swans), Chinese Lunar coins, and PNC stamp/coin covers.',
     '- Keep Proof coins/sets in system "Proof" and non-proof Uncirculated coins/sets in system "Uncirculated".',
-    'Return JSON array of up to 60 major releases (prices in USD, single exact composition, never Wikipedia URLs):',
+    'Return ONLY valid JSON array of up to 60 major releases (prices in USD, single exact composition, never Wikipedia URLs):',
     '[{ "key": "AU_UNC_OR_PRF_YYYY_SLUG", "system": "Uncirculated | Proof", "denomination": "Set | $25 | $20 | $10 | $5 | $2 | $1 | 50c | 20c", "year": "YYYY", "label": "Full Official Release Title", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
   ).join('\n');
-  try {
-    const extra = await callGemini({ prompt: discoverPrompt, images: new Array(), jsonMode: true, forcePaid: true });
-    if (Array.isArray(extra)) {
-      for (const item of extra) {
-        if (item && item.key && item.label && (item.system === 'Uncirculated' || item.system === 'Proof')) {
-          results.push({ ...item, isNewDiscovered: true });
-        }
+  const extra = await callGemini({
+    prompt: discoverPrompt,
+    images: new Array(),
+    jsonMode: true,
+    forcePaid: true,
+    useGoogleSearch: true,
+    lightThinking: true,
+    taskLabel: 'Discover NCLT Releases'
+  });
+  if (Array.isArray(extra)) {
+    const discovered = new Array();
+    for (const item of extra) {
+      if (item && item.key && item.label && (item.system === 'Uncirculated' || item.system === 'Proof')) {
+        discovered.push({ ...item, isNewDiscovered: true });
       }
     }
-  } catch (_) {}
+    results.push(...discovered);
+    if (typeof onChunkDone === 'function' && discovered.length) await onChunkDone(discovered);
+  }
 
   return results;
 }
