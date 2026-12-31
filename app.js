@@ -3559,7 +3559,10 @@ async function renderInitDebugView() {
     )),
     el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5' }, Array.of(
       el('div', { className: 'flex items-center justify-between' }, Array.of(
-        el('span', { className: 'font-bold text-sm text-slate-900', text: '🐞 AI & App Debug Log (Last 1 Hour)' }),
+        el('div', {}, Array.of(
+          el('div', { className: 'font-bold text-sm text-slate-900', text: '🐞 Debug Log' }),
+          el('div', { className: 'text-[11px] font-semibold text-slate-400', text: 'Last 1 Hour • Version: v' + (window.APP_VERSION || '43') })
+        )),
         el('button', {
           className: 'px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold active:scale-95 transition',
           text: '📋 Copy Log',
