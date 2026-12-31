@@ -2369,7 +2369,7 @@ async function renderChecklistView() {
 
   const missingTextarea = el('textarea', {
     rows: 3,
-    placeholder: 'One per line: Year, Denom (if single coin), Name/Set, Proof/UNC\ne.g. 2022, $25, The Royal Ladies Silver Proof Set, Proof',
+    placeholder: 'Paste Numista/RAM URL(s) OR one coin per line:\ne.g. https://numista.com. 2022, $25, The Royal Ladies Silver Proof Set, Proof',
     className: 'w-full bg-slate-50 border border-slate-200 rounded-xl p-2.5 text-xs text-slate-900 focus:outline-none focus:border-blue-500'
   });
 
@@ -2472,16 +2472,72 @@ async function renderChecklistView() {
 
 async function parseAndAddMissingAuCoins(rawText, fetchAiSpecs) {
   const lines = String(rawText || '').split('\n').map((l) => l.trim()).filter(Boolean);
-  if (!lines.length) return showToast('Enter at least one coin or set line first.');
+  if (!lines.length) return showToast('Enter at least one URL or coin line first.');
 
   const allCatalog = await getLiveAuChecklist();
   const existingLabels = new Set(allCatalog.map((c) => c.label.toLowerCase()));
   const denomTokens = 'Half Sovereign,Sovereign,Halfpenny,Penny,Threepence,Sixpence,Shilling,Florin,Crown,$25,$20,$10,$5,$2,$1,50c,20c,10c,5c,2c,1c'.split(',');
-  const newRows = [];
+  const newRows = new Array();
+  const textRows = new Array();
   const now = new Date().toISOString();
+  let importedFromUrl = false;
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines.at(i);
+    if (/^https?:\/\//i.test(line)) {
+      try {
+        showToast('Importing coin details from URL (' + (i + 1) + '/' + lines.length + ')...', 12000);
+        const info = await aiImportAuCoinFromUrl(line);
+        const label = String(info.label || '').trim();
+        if (!label) continue;
+        if (existingLabels.has(label.toLowerCase())) {
+          const dup = allCatalog.find((c) => c.label.toLowerCase() === label.toLowerCase());
+          if (dup && lines.length === 1) {
+            APP_STATE.auAddMissingOpen = false;
+            APP_STATE.auSystem = dup.system;
+            showToast('Already in AU List — opening page');
+            pushView({ screen: 'auNeeded', key: dup.key });
+            return;
+          }
+          continue;
+        }
+        const sys = Array.of('Decimal', 'PreDecimal', 'Uncirculated', 'Proof').includes(info.system) ? info.system : 'Decimal';
+        const denom = info.denomination || '50c';
+        const yr = String(info.year || new Date().getFullYear());
+        const eType = info.entryType || 'error';
+        const slug = label.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 28) + '_' + Date.now() + '_' + i;
+        const svgImg = buildCoinSvg({ denom, label: yr, sub: label, badge: eType === 'error' ? 'ERROR' : (sys === 'Proof' ? 'PROOF' : 'SPECIAL') });
+        const validPhotos = await filterValidRealImageUrls(info.detailPhotos, label);
+        const cleanComp = String(info.composition || '').replace(/\s*\(<\$50\s*Face\)/ig, '').trim();
+        newRows.push({
+          key: 'AU_URL_' + slug,
+          system: sys,
+          denomination: denom,
+          year: yr,
+          mintmark: info.mintmark || 'None',
+          label,
+          shortLabel: label,
+          entryType: eType,
+          isDistinctDesign: true,
+          priceAud: Number(info.priceAud) || 25,
+          uncPriceAud: Number(info.uncPriceAud) || 60,
+          mintage: info.mintage || '',
+          composition: cleanComp,
+          designer: info.designer || '',
+          howToSpot: info.howToSpot || '',
+          detailPhotos: validPhotos,
+          image: validPhotos.at(0) || svgImg,
+          fallbackImage: svgImg,
+          isCustomScanned: true,
+          updatedAt: now
+        });
+        importedFromUrl = true;
+      } catch (err) {
+        showToast(err.message || 'Could not import URL.');
+      }
+      continue;
+    }
+
     const yrMatch = line.match(/\b(19\d{2}(?:-\d{2})?|20\d{2})\b/);
     const year = yrMatch ? yrMatch.at(0) : String(new Date().getFullYear());
     const isProof = /\bproof\b/i.test(line);
@@ -2500,33 +2556,51 @@ async function parseAndAddMissingAuCoins(rawText, fetchAiSpecs) {
     const stdImg = (system === 'Decimal' || system === 'PreDecimal') && denom !== 'Set' ? getStandardCoinAssetPath(denom, year) : '';
     const svgImg = buildCoinSvg({ denom, label: year, sub: cleanTitle, badge: isProof ? 'PROOF' : (isUnc ? 'UNC' : 'CUSTOM') });
 
-    newRows.push({
+    const rowObj = {
       key: 'AU_CUSTOM_' + slug, system, denomination: denom, year, mintmark: 'None',
       label: cleanTitle, shortLabel: cleanTitle, entryType: isProof ? 'proof' : (isUnc ? 'uncirculated' : 'commemorative'),
       isDistinctDesign: !stdImg, priceAud: 15, uncPriceAud: 30, mintage: '', composition: '', designer: '',
-      howToSpot: '', detailPhotos: [], image: stdImg || svgImg, fallbackImage: svgImg, isCustomScanned: true, updatedAt: now
-    });
+      howToSpot: '', detailPhotos: new Array(), image: stdImg || svgImg, fallbackImage: svgImg, isCustomScanned: true, updatedAt: now
+    };
+    textRows.push(rowObj);
+    newRows.push(rowObj);
   }
 
   if (!newRows.length) {
     APP_STATE.auAddMissingOpen = false;
     renderApp();
-    return showToast('Those coin(s) are already in your AU List.');
+    return showToast('No new coin entries were added.');
   }
 
   try {
-    if (fetchAiSpecs) {
-      const enriched = await aiEnrichCustomAuEntries(newRows, (msg) => showToast(msg, 10000));
-      for (const row of newRows) {
+    if (fetchAiSpecs && textRows.length) {
+      const enriched = await aiEnrichCustomAuEntries(textRows, (msg) => showToast(msg, 10000));
+      for (const row of textRows) {
         const hit = enriched.find((x) => x.key === row.key);
-        if (hit) Object.assign(row, { mintage: hit.mintage || '', composition: hit.composition || '', designer: hit.designer || '', priceAud: Number(hit.priceAud) || 15, uncPriceAud: Number(hit.uncPriceAud) || 30, howToSpot: hit.howToSpot || '', detailPhotos: Array.isArray(hit.detailPhotos) ? hit.detailPhotos.filter(Boolean) : [] });
+        if (hit) {
+          const validPhotos = await filterValidRealImageUrls(hit.detailPhotos, row.label);
+          Object.assign(row, {
+            mintage: hit.mintage || '',
+            composition: String(hit.composition || '').replace(/\s*\(<\$50\s*Face\)/ig, '').trim(),
+            designer: hit.designer || '',
+            priceAud: Number(hit.priceAud) || 15,
+            uncPriceAud: Number(hit.uncPriceAud) || 30,
+            howToSpot: hit.howToSpot || '',
+            detailPhotos: validPhotos,
+            image: validPhotos.at(0) || row.image
+          });
+        }
       }
     }
     await db.auChecklist.bulkPut(newRows);
     APP_STATE.auAddMissingOpen = false;
     APP_STATE.auSystem = newRows.at(0).system;
     showToast('Added ' + newRows.length + ' coin(s) to ' + newRows.at(0).system + '!');
-    renderApp();
+    if (importedFromUrl && newRows.length === 1) {
+      pushView({ screen: 'auNeeded', key: newRows.at(0).key });
+    } else {
+      renderApp();
+    }
   } catch (_) {
     await db.auChecklist.bulkPut(newRows);
     APP_STATE.auAddMissingOpen = false;
@@ -2608,12 +2682,13 @@ async function filterValidRealImageUrls(urls, contextLabel = '') {
     )
   );
 
+  const allowSimilar = /set/i.test(contextLabel);
   const uniqueUrls = new Array();
   const seenSigs = new Array();
   for (const p of probed) {
     if (!p.ok) continue;
     if (uniqueUrls.includes(p.url)) continue;
-    if (p.sig && seenSigs.some((s) => areImageSignaturesSimilar(s, p.sig))) {
+    if (!allowSimilar && p.sig && seenSigs.some((s) => areImageSignaturesSimilar(s, p.sig))) {
       p.reason += ':DUP_SKIPPED';
       continue;
     }
@@ -2662,7 +2737,7 @@ async function renderAuNeededDetailView(key) {
               const specs = await aiFetchNeededCoinSpecs(entry);
               let finalPhotos = existingRealPhotos;
               if (!finalPhotos.length) {
-                finalPhotos = await filterValidRealImageUrls(specs.detailPhotos);
+                finalPhotos = await filterValidRealImageUrls(specs.detailPhotos, entry.label);
               }
               const cleanComp = String(specs.composition || entry.composition || '').replace(/\s*\(<\$50\s*Face\)/ig, '').trim();
               const nextHeroImg = finalPhotos.length ? finalPhotos.at(0) : entry.image;
@@ -2698,40 +2773,87 @@ async function renderAuNeededDetailView(key) {
     ))
   ));
 
+  const addPhotoUrlInput = el('input', {
+    type: 'url',
+    placeholder: 'Paste image URL (https://...) to add...',
+    className: 'flex-1 bg-slate-50 border border-slate-200 rounded-xl px-2.5 py-1.5 text-xs text-slate-900 focus:outline-none focus:border-blue-500'
+  });
+
+  const handleAddManualPhotoUrl = async () => {
+    const rawUrl = addPhotoUrlInput.value.trim();
+    if (!rawUrl || !rawUrl.startsWith('http')) {
+      return showToast('Enter a valid image URL starting with https://');
+    }
+    showToast('Checking image URL...', 5000);
+    const valid = await filterValidRealImageUrls(Array.of(rawUrl), entry.label);
+    if (!valid.length) {
+      return showToast('Could not load image from that URL (blocked or invalid).');
+    }
+    const merged = Array.from(new Set(Array.of(...existingRealPhotos, ...valid)));
+    const nextHero = existingRealPhotos.length ? entry.image : merged.at(0);
+    if (db.auChecklist) {
+      await db.auChecklist.put({
+        ...entry,
+        detailPhotos: merged,
+        image: nextHero,
+        updatedAt: new Date().toISOString()
+      });
+    }
+    addPhotoUrlInput.value = '';
+    showToast('Reference photo added!');
+    renderApp();
+  };
+
+  const photoCardChildren = Array.of(
+    el('div', { className: 'text-xs font-bold text-slate-900', text: '🔍 Mintmark & Variety Reference Photos (Tap to Zoom)' })
+  );
   if (existingRealPhotos.length) {
-    root.appendChild(
-      el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, Array.of(
-        el('div', { className: 'text-xs font-bold text-slate-900', text: '🔍 Mintmark & Variety Reference Photos (Tap to Zoom)' }),
-        el('div', { className: 'grid grid-cols-2 gap-2' }, existingRealPhotos.map((url, idx) => {
-          const thumbNode = el('img', { src: url, className: 'w-full h-full object-contain' });
-          const cardWrap = el('div', {
-            className: 'relative aspect-square coin-well rounded-xl overflow-hidden border border-slate-600 cursor-zoom-in',
-            onclick: () => openPhotoInspector(url, entry.label + ' Detail ' + (idx + 1))
-          }, Array.of(
-            thumbNode,
-            el('button', {
-              className: 'absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center shadow-md active:scale-90',
-              text: '✕',
-              ariaLabel: 'Delete reference photo',
-              onclick: async (e) => {
-                e.stopPropagation();
-                if (!window.confirm('Remove this reference photo?')) return;
-                const remaining = existingRealPhotos.filter((_, i) => i !== idx);
-                const nextHero = remaining.length ? remaining.at(0) : (entry.fallbackImage || entry.image);
-                if (db.auChecklist) {
-                  await db.auChecklist.put({ ...entry, detailPhotos: remaining, image: nextHero, updatedAt: new Date().toISOString() });
-                }
-                showToast('Reference photo removed');
-                renderApp();
+    photoCardChildren.push(
+      el('div', { className: 'grid grid-cols-2 gap-2' }, existingRealPhotos.map((url, idx) => {
+        const thumbNode = el('img', { src: url, className: 'w-full h-full object-contain' });
+        const cardWrap = el('div', {
+          className: 'relative aspect-square coin-well rounded-xl overflow-hidden border border-slate-600 cursor-zoom-in',
+          onclick: () => openPhotoInspector(url, entry.label + ' Detail ' + (idx + 1))
+        }, Array.of(
+          thumbNode,
+          el('button', {
+            className: 'absolute top-1.5 right-1.5 w-6 h-6 rounded-full bg-rose-600 text-white text-xs font-bold flex items-center justify-center shadow-md active:scale-90',
+            text: '✕',
+            ariaLabel: 'Delete reference photo',
+            onclick: async (e) => {
+              e.stopPropagation();
+              if (!window.confirm('Remove this reference photo?')) return;
+              const remaining = existingRealPhotos.filter((_, i) => i !== idx);
+              const nextHero = remaining.length ? remaining.at(0) : (entry.fallbackImage || entry.image);
+              if (db.auChecklist) {
+                await db.auChecklist.put({ ...entry, detailPhotos: remaining, image: nextHero, updatedAt: new Date().toISOString() });
               }
-            })
-          ));
-          thumbNode.onerror = () => { cardWrap.remove(); };
-          return cardWrap;
-        }))
-      ))
+              showToast('Reference photo removed');
+              renderApp();
+            }
+          })
+        ));
+        thumbNode.onerror = () => { cardWrap.remove(); };
+        return cardWrap;
+      }))
     );
   }
+
+  photoCardChildren.push(
+    el('div', { className: 'flex gap-1.5 pt-1' }, Array.of(
+      addPhotoUrlInput,
+      el('button', {
+        className: 'px-3 py-1.5 rounded-xl bg-slate-800 text-white text-xs font-bold shrink-0 active:scale-95',
+        text: '+ Add',
+        onclick: handleAddManualPhotoUrl
+      })
+    ))
+  );
+
+  root.appendChild(
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, photoCardChildren)
+  );
+
 
   if (entry.howToSpot) {
     root.appendChild(el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-3.5 shadow-xs space-y-2' }, [el('div', { className: 'text-xs font-bold text-slate-900', text: '👁️ Identification & Error Guide' }), el('p', { className: 'text-xs text-slate-600 leading-relaxed', text: entry.howToSpot })]));
