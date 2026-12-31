@@ -3516,8 +3516,8 @@ async function renderInitDebugView() {
         el('span', { className: 'text-[10px] font-semibold text-slate-400', text: logLevel === 'full' ? '2h retention' : '24h retention' })
       )),
       el('div', { className: 'grid grid-cols-2 gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2' }, Array.of(
-        logRadioOpt('minimal', 'Minimal (24h)'),
-        logRadioOpt('full', 'Full (2h)')
+        logRadioOpt('minimal', 'Minimal'),
+        logRadioOpt('full', 'Full')
       ))
     )),
     el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3.5' }, Array.of(
