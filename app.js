@@ -2535,6 +2535,37 @@ async function parseAndAddMissingAuCoins(rawText, fetchAiSpecs) {
   }
 }
 
+function computeTinyImageSignature(img) {
+  try {
+    const c = document.createElement('canvas');
+    c.width = 16;
+    c.height = 16;
+    const ctx = c.getContext('2d');
+    ctx.drawImage(img, 0, 0, 16, 16);
+    const data = ctx.getImageData(0, 0, 16, 16).data;
+    const lum = new Array();
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4) {
+      const v = (data[i] + data[i + 1] + data[i + 2]) / 3;
+      lum.push(v);
+      sum += v;
+    }
+    const avg = sum / lum.length;
+    return lum.map((v) => (v >= avg ? '1' : '0')).join('');
+  } catch (_) {
+    return '';
+  }
+}
+
+function areImageSignaturesSimilar(sigA, sigB) {
+  if (!sigA || !sigB || sigA.length !== sigB.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sigA.length; i++) {
+    if (sigA.charAt(i) !== sigB.charAt(i)) diff++;
+  }
+  return diff <= 14;
+}
+
 async function filterValidRealImageUrls(urls, contextLabel = '') {
   const rawList = Array.isArray(urls) ? urls : new Array();
   const candidates = rawList.filter(
@@ -2549,24 +2580,51 @@ async function filterValidRealImageUrls(urls, contextLabel = '') {
       (url) =>
         new Promise((resolve) => {
           const probe = new Image();
-          const timer = setTimeout(() => { probe.src = ''; resolve({ url, ok: false, reason: 'timeout' }); }, 7000);
+          probe.crossOrigin = 'anonymous';
+          const timer = setTimeout(() => { probe.src = ''; resolve({ url, ok: false, reason: 'timeout', sig: '' }); }, 7000);
           probe.onload = () => {
             clearTimeout(timer);
             const ok = probe.naturalWidth > 40 && probe.naturalHeight > 40;
-            resolve({ url, ok, reason: probe.naturalWidth + 'x' + probe.naturalHeight });
+            const sig = ok ? computeTinyImageSignature(probe) : '';
+            resolve({ url, ok, reason: probe.naturalWidth + 'x' + probe.naturalHeight, sig });
           };
           probe.onerror = () => {
             clearTimeout(timer);
-            resolve({ url, ok: false, reason: 'onerror' });
+            const retryProbe = new Image();
+            const timer2 = setTimeout(() => { retryProbe.src = ''; resolve({ url, ok: false, reason: 'timeout', sig: '' }); }, 6000);
+            retryProbe.onload = () => {
+              clearTimeout(timer2);
+              const ok = retryProbe.naturalWidth > 40 && retryProbe.naturalHeight > 40;
+              resolve({ url, ok, reason: retryProbe.naturalWidth + 'x' + retryProbe.naturalHeight, sig: '' });
+            };
+            retryProbe.onerror = () => {
+              clearTimeout(timer2);
+              resolve({ url, ok: false, reason: 'onerror', sig: '' });
+            };
+            retryProbe.src = url;
           };
           probe.src = url;
         })
     )
   );
-  if (typeof logDebug === 'function') {
-    await logDebug('IMG_RES', (contextLabel ? contextLabel + ' | ' : '') + probed.map((p) => (p.ok ? 'OK:' : 'FAIL(' + p.reason + '):') + p.url).join(' ; '));
+
+  const uniqueUrls = new Array();
+  const seenSigs = new Array();
+  for (const p of probed) {
+    if (!p.ok) continue;
+    if (uniqueUrls.includes(p.url)) continue;
+    if (p.sig && seenSigs.some((s) => areImageSignaturesSimilar(s, p.sig))) {
+      p.reason += ':DUP_SKIPPED';
+      continue;
+    }
+    if (p.sig) seenSigs.push(p.sig);
+    uniqueUrls.push(p.url);
   }
-  return Array.from(new Set(probed.filter((p) => p.ok).map((p) => p.url)));
+
+  if (typeof logDebug === 'function') {
+    await logDebug('IMG_RES', (contextLabel ? contextLabel + ' | ' : '') + probed.map((p) => (p.ok ? 'OK(' + p.reason + '):' : 'FAIL(' + p.reason + '):') + p.url).join(' ; '));
+  }
+  return uniqueUrls;
 }
 
 async function renderAuNeededDetailView(key) {
