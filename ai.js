@@ -1,4 +1,4 @@
-const GEMINI_MODELS = Array.of('gemini-flash-latest', 'gemini-3-flash-preview', 'gemini-flash-lite-latest');
+const GEMINI_MODELS = Array.of('gemini-3-flash-preview', 'gemini-flash-latest', 'gemini-flash-lite-latest');
 
 function sleepMs(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -79,7 +79,6 @@ async function getActiveApiRoutingState() {
   const isPaidDefault = overrideMode === 'paid' ? Boolean(paidKey) : overrideMode === 'free' ? false : Boolean(paidKey && (!freeKey || stickyPaidActive));
   return { freeKey, paidKey, stickyPaidActive, isPaidDefault, overrideMode };
 }
-
 function parseGroundedJson(rawText) {
   const cleaned = String(rawText || '').replace(/^```json\s*/i, '').replace(/```\s*$/i, '').trim();
   try { return JSON.parse(cleaned); } catch (_) {}
@@ -96,9 +95,23 @@ function parseGroundedJson(rawText) {
   throw new Error('Could not parse JSON from AI response: ' + cleaned.slice(0, 120));
 }
 
+function sanitizeUngroundedOutput(parsed) {
+  if (!parsed) return parsed;
+  if (Array.isArray(parsed)) {
+    return parsed.map((row) => (row && typeof row === 'object' ? { ...row, detailPhotos: new Array() } : row));
+  }
+  if (typeof parsed === 'object' && Array.isArray(parsed.detailPhotos)) {
+    return { ...parsed, detailPhotos: new Array() };
+  }
+  return parsed;
+}
+
 async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useGoogleSearch = false, lightThinking = false } = {}) {
   const host = Array.of('generativelanguage', 'googleapis', 'com').join('.');
   let lastError = null;
+  const hasImages = parts.length > 1;
+  const timeoutMs = hasImages ? 90000 : 35000;
+
   for (let i = 0; i < GEMINI_MODELS.length; i++) {
     const model = GEMINI_MODELS.at(i);
     const endpoint = 'https://' + host + '/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
@@ -107,7 +120,7 @@ async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useG
       if (typeof logDebug === 'function') {
         await logDebug('AI_REQ', tier.toUpperCase() + ' -> ' + model + ' (try ' + (attempt + 1) + ', search=' + useGoogleSearch + ')');
       }
-      const genCfg = { temperature: 0.15 };
+      const genCfg = { temperature: 0.1 };
       if (jsonMode && !useGoogleSearch) genCfg.responseMimeType = 'application/json';
       if (model.startsWith('gemini-3')) genCfg.thinkingConfig = { thinkingLevel: lightThinking ? 'minimal' : 'low' };
       else if (!model.includes('lite')) genCfg.thinkingConfig = { thinkingBudget: lightThinking ? 0 : 512 };
@@ -116,7 +129,7 @@ async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useG
       if (useGoogleSearch) payload.tools = Array.of({ googleSearch: {} });
 
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 90000);
+      const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       let res;
       try {
         res = await fetch(endpoint, {
@@ -128,8 +141,8 @@ async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useG
       } catch (netErr) {
         clearTimeout(timer);
         const isTimeout = netErr && netErr.name === 'AbortError';
-        lastError = new Error(isTimeout ? 'AI request timed out after 90s.' : (netErr.message || 'Network error'));
-        if (typeof logDebug === 'function') await logDebug('AI_ERR', model + (isTimeout ? ' TIMEOUT 90s' : ' NET_ERR'), lastError.message);
+        lastError = new Error(isTimeout ? 'AI request timed out after ' + (timeoutMs / 1000) + 's.' : (netErr.message || 'Network error'));
+        if (typeof logDebug === 'function') await logDebug('AI_ERR', model + (isTimeout ? ' TIMEOUT' : ' NET_ERR'), lastError.message);
         if (attempt === 0 && !isTimeout) { await sleepMs(1500); continue; }
         break;
       }
@@ -140,9 +153,11 @@ async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useG
         await recordTokenUsage(tier, json.usageMetadata);
         const text = (json.candidates && json.candidates.at(0) && json.candidates.at(0).content && json.candidates.at(0).content.parts && json.candidates.at(0).content.parts.map((p) => p.text || '').join('')) || '';
         if (typeof logDebug === 'function') {
-          await logDebug('AI_OK', model + ' HTTP 200 in ' + elapsed + 'ms', { tokens: json.usageMetadata || {}, preview: text.slice(0, 140) });
+          await logDebug('AI_OK', model + ' HTTP 200 in ' + elapsed + 'ms (grounded=' + useGoogleSearch + ')', { tokens: json.usageMetadata || {}, preview: text.slice(0, 140) });
         }
-        return jsonMode ? parseGroundedJson(text) : text;
+        if (!jsonMode) return text;
+        const parsed = parseGroundedJson(text);
+        return useGoogleSearch ? parsed : sanitizeUngroundedOutput(parsed);
       }
       const errText = await res.text();
       if (typeof logDebug === 'function') await logDebug('AI_ERR', model + ' HTTP ' + res.status + ' in ' + elapsed + 'ms', errText.slice(0, 160));
@@ -169,23 +184,27 @@ async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useG
   }
   throw lastError;
 }
-
-async function callGemini({ prompt, images = new Array(), jsonMode = true, forcePaid = false, ignoreDebugOverride = false, useGoogleSearch = false, lightThinking = false, taskLabel = '' }) {
+async function callGemini({ prompt, images = new Array(), jsonMode = true, forcePaid = false, ignoreDebugOverride = false, useGoogleSearch = false, requireGoogleSearch = false, lightThinking = false, taskLabel = '' }) {
   beginApiCall();
   try {
     const { freeKey, paidKey, isPaidDefault, overrideMode } = await getActiveApiRoutingState();
     if (!freeKey && !paidKey) {
       throw new Error('Missing Google AI API key. Tap the Settings gear (top right) to add your key.');
     }
-    const parts = Array.of({ text: prompt });
-    for (const dataUrl of images) {
-      if (!dataUrl) continue;
-      const splitIdx = dataUrl.indexOf(',');
-      const meta = dataUrl.slice(0, splitIdx);
-      const b64 = dataUrl.slice(splitIdx + 1);
-      const mimeMatch = meta.match(/:(.*?);/);
-      parts.push({ inline_data: { mime_type: mimeMatch ? mimeMatch.at(1) : 'image/jpeg', data: b64 } });
-    }
+    const buildParts = (extraRule = '') => {
+      const pList = Array.of({ text: extraRule ? prompt + '\n' + extraRule : prompt });
+      for (const dataUrl of images) {
+        if (!dataUrl) continue;
+        const splitIdx = dataUrl.indexOf(',');
+        const meta = dataUrl.slice(0, splitIdx);
+        const b64 = dataUrl.slice(splitIdx + 1);
+        const mimeMatch = meta.match(/:(.*?);/);
+        pList.push({ inline_data: { mime_type: mimeMatch ? mimeMatch.at(1) : 'image/jpeg', data: b64 } });
+      }
+      return pList;
+    };
+
+    const parts = buildParts();
     const effectiveOverride = ignoreDebugOverride ? 'auto' : overrideMode;
     if (typeof logDebug === 'function') {
       await logDebug('AI_ROUTE', (taskLabel ? taskLabel + ' | ' : '') + 'Images=' + (parts.length - 1) + ' | override=' + effectiveOverride + ' | search=' + useGoogleSearch);
@@ -197,8 +216,12 @@ async function callGemini({ prompt, images = new Array(), jsonMode = true, force
         return await executeGeminiWithKey(freeKey, 'free', parts, opts);
       } catch (freeErr) {
         if (freeErr.isRateLimit && useGoogleSearch) {
-          if (typeof logDebug === 'function') await logDebug('AI_FALLBACK', 'Free Search Grounding 429 — retrying ungrounded (search=false)');
-          return await executeGeminiWithKey(freeKey, 'free', parts, { jsonMode, useGoogleSearch: false, lightThinking });
+          if (requireGoogleSearch) {
+            throw new Error('Live RAM web search requires Search Grounding quota (switch to Paid Key or try later).');
+          }
+          if (typeof logDebug === 'function') await logDebug('AI_FALLBACK', 'Free Search Grounding 429 — retrying ungrounded with anti-fabrication abstain rules');
+          const abstainRule = 'ANTI-FABRICATION RULE: Live web search is offline. Return "" (empty string) for "mintage" and "designer" unless 100% certain from canonical pre-2024 Australian Mint records, and ALWAYS return "detailPhotos": [] (empty array). NEVER guess or fabricate numbers, names, or URLs.';
+          return await executeGeminiWithKey(freeKey, 'free', buildParts(abstainRule), { jsonMode, useGoogleSearch: false, lightThinking });
         }
         throw freeErr;
       }
@@ -231,6 +254,8 @@ async function callGemini({ prompt, images = new Array(), jsonMode = true, force
     endApiCall();
   }
 }
+
+
 
 async function aiIdentifyItem({ frontImage, backImage, extraImages = [], subjectType = 'coin', overrideHints = '', forcePaid = false }) {
   const sideCount = [frontImage, backImage].filter(Boolean).length;
@@ -698,11 +723,21 @@ async function aiFetchLiveSpotAndFxUsd({ totalGoldOz = 0, totalSilverOz = 0 } = 
 async function aiCheckRamReleasesPreview(sinceIsoDate) {
   const sinceLabel = sinceIsoDate ? sinceIsoDate.slice(0, 10) : '2026-12-01';
   const prompt = Array.of(
-    'List new Australian legal-tender coins and multi-coin sets released by the Royal Australian Mint (RAM) since ' + sinceLabel + ' (excluding bullion coins, Chinese Lunar coins, and PNC stamp/coin covers, and excluding coins/sets with individual coin face value over $50).',
+    'Use Google Search on ramint.gov.au, onlinecoin.club, and numista.com to list ONLY verified new Australian legal-tender coins and multi-coin sets released by the Royal Australian Mint (RAM) since ' + sinceLabel + ' (excluding bullion coins, Chinese Lunar coins, PNC stamp/coin covers, and coins/sets with individual coin face value over $50).',
+    'ANTI-FABRICATION RULE: Only include releases confirmed on live search results. If none are confirmed since ' + sinceLabel + ', return [] (empty array).',
     'For each release return ONLY year, denomination, name, and releaseType ("Proof", "UNC", or "Circulation").',
-    'Return JSON array: [{ "year": "2027", "denomination": "$1", "name": "Official Release Name", "releaseType": "Proof | UNC | Circulation" }]'
+    'Return ONLY valid JSON array: [{ "year": "2027", "denomination": "$1", "name": "Official Release Name", "releaseType": "Proof | UNC | Circulation" }]'
   ).join('\n');
-  const res = await callGemini({ prompt, images: new Array(), jsonMode: true });
+  const res = await callGemini({
+    prompt,
+    images: new Array(),
+    jsonMode: true,
+    useGoogleSearch: true,
+    requireGoogleSearch: true,
+    lightThinking: true,
+    taskLabel: 'Check RAM Releases Since ' + sinceLabel
+  });
   return Array.isArray(res) ? res : new Array();
 }
+
 
