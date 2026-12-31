@@ -737,6 +737,18 @@ async function aiCheckRamReleasesPreview(sinceIsoDate) {
     'For each release return ONLY year, denomination, name, and releaseType ("Proof", "UNC", or "Circulation").',
     'Return ONLY valid JSON array: [{ "year": "2027", "denomination": "$1", "name": "Official Release Name", "releaseType": "Proof | UNC | Circulation" }]'
   ).join('\n');
+  const res = await callGemini({
+    prompt,
+    images: new Array(),
+    jsonMode: true,
+    useGoogleSearch: true,
+    requireGoogleSearch: true,
+    lightThinking: true,
+    taskLabel: 'Check RAM Releases Since ' + sinceLabel
+  });
+  return Array.isArray(res) ? res : new Array();
+}
+
 async function aiImportAuCoinFromUrl(pageUrl) {
   const cleanUrl = String(pageUrl || '').trim();
   const prompt = Array.of(
