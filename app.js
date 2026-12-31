@@ -2108,7 +2108,7 @@ async function getLiveAuChecklist() {
           const needsImgSync = (!cur.image || cur.image.startsWith('data:image/svg+xml')) && !catEntry.image.startsWith('data:image/svg+xml');
           const hasValidAiComp = cur.composition && !cur.composition.includes('<$50') && !cur.composition.includes('/');
           const cleanComp = hasValidAiComp ? cur.composition : catEntry.composition;
-          const needsTypeSync = cur.entryType !== catEntry.entryType || cur.label !== catEntry.label || cur.composition !== cleanComp;
+          const needsTypeSync = cur.entryType !== catEntry.entryType || cur.label !== catEntry.label || cur.shortLabel !== catEntry.shortLabel || cur.composition !== cleanComp;
           if (fixedSys !== cur.system || needsImgSync || needsTypeSync) {
             toPut.push({
               ...cur,
