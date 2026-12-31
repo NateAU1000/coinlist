@@ -499,18 +499,27 @@ const AU_REF_HIERARCHY_LINES = Array.of(
   '3. Tertiary: numista.com',
   'COMPOSITION RULE: State ONE exact metal alloy & purity for this specific coin (e.g. "Silver .925", "Silver .999", "Gold .917", "Aluminium-Bronze", "Cupro-Nickel", "Bronze") — NEVER write two different purities like "Silver .925 / .999" and never include "(<$50 Face)".',
   'PHOTO SOURCE & ORDER RULES (CRITICAL — NEVER use Wikipedia/Wikimedia):',
-  '- Search site:numista.com first (and site:ramint.gov.au second) for direct image URLs (.jpg, .png, .webp) of that EXACT coin or set.',
-  '- ALWAYS return BOTH sides as a 2-element array in EXACT order: [reverseOrDesignUrl, obverseHeadsUrl] — put the REVERSE (tails / commemorative design / packaged card or set) image URL FIRST at index 0, and the OBVERSE (heads) image URL SECOND at index 1.',
-  '- NEVER return two obverse/heads images or two identical views. If only one distinct side exists, return a 1-element array [reverseOrSetUrl] (or [] if no verified direct URL is found).'
+  '- FOR MULTI-COIN SETS (denomination === "Set"): Search ramint.gov.au and Australian numismatic/dealer listings (do NOT restrict to numista.com). Index 0 MUST be a photo of the complete PACKAGED / CASED / FOLDER SET, followed by individual coin REVERSE (tails) photos showing the unique designs in the set (NEVER include standard monarch obverse/heads photos).',
+  '- FOR PACKAGED / CARDED / BOXED UNC OR PROOF COINS (Uncirculated/Proof single coins, Carded, or Cased): Search ramint.gov.au, numista.com, and Australian numismatic listings. Index 0 MUST be a photo of the coin in its CARD, BLISTER PACK, BOX, or CAPSULE, followed by the coin REVERSE (tails) image (and Obverse if available).',
+  '- FOR LOOSE / STANDARD SINGLE COINS: Search site:numista.com first (and site:ramint.gov.au second), returning strictly [reverseOrDesignUrl, obverseHeadsUrl] — REVERSE (tails) FIRST at index 0, OBVERSE (heads) SECOND at index 1.',
+  '- NEVER return two identical views or two obverse/heads images. Return [] if no verified direct image URL (.jpg, .png, .webp) is found.'
 );
 
 async function aiFetchNeededCoinSpecs(entry) {
+  const isSet = entry.denomination === 'Set';
+  const isPackaged = isSet || entry.system === 'Uncirculated' || entry.system === 'Proof' || /carded|cased|set|box|folder/i.test(entry.label || '');
+  const focusHint = isSet
+    ? 'Find the PACKAGED / CASED SET photo first (index 0), plus individual coin REVERSE (tails) photos if available (no monarch heads).'
+    : isPackaged
+    ? 'Find the PACKAGED / CARDED / BOXED coin photo first (index 0), plus the coin REVERSE (tails) photo.'
+    : 'Find BOTH Reverse (tails) first (index 0) and Obverse (heads) second (index 1).';
   const prompt = Array.of(
-    'Use Google Search to find accurate numismatic reference details in US DOLLARS (USD) and BOTH Reverse (tails) and Obverse (heads) coin photos for this Australian coin/set:',
+    'Use Google Search to find accurate numismatic reference details in US DOLLARS (USD) and reference photos for this Australian coin/set:',
     'System: ' + entry.system + ' (' + entry.denomination + ') | Year: ' + entry.year + ' — ' + entry.label + ' | Mintmark: ' + (entry.mintmark || 'None'),
+    focusHint,
     ...AU_REF_HIERARCHY_LINES,
     'Return ONLY valid JSON (no markdown fences, all prices in USD):',
-    '{ "mintage": "Official mintage figure", "composition": "Single exact metal composition & weight", "designer": "Obverse & reverse designers", "midGradeAud": 0.0, "uncGradeAud": 0.0, "howToSpot": "Identification & mintmark/error spot guide", "detailPhotos": ["reverseUrl", "obverseUrl"] }'
+    '{ "mintage": "Official mintage figure", "composition": "Single exact metal composition & weight", "designer": "Obverse & reverse designers", "midGradeAud": 0.0, "uncGradeAud": 0.0, "howToSpot": "Identification & mintmark/error spot guide", "detailPhotos": [] }'
   ).join('\n');
   return await callGemini({
     prompt,
@@ -540,11 +549,11 @@ async function aiPreloadFullAuList(allEntries, onProgress, includeDiscovery = tr
       needsCloseups: Boolean(e.isDistinctDesign || e.entryType !== 'standard' || (e.mintmark && e.mintmark !== 'None'))
     }));
     const prompt = Array.of(
-      'Use Google Search on numista.com and ramint.gov.au to populate complete numismatic reference data in US DOLLARS (USD) and BOTH Reverse (tails) and Obverse (heads) image URLs for every Australian coin/set below.',
+      'Use Google Search to populate complete numismatic reference data in US DOLLARS (USD) and reference image URLs for every Australian coin/set below.',
       ...AU_REF_HIERARCHY_LINES,
-      'For EVERY entry where "needsCloseups" is true, include a clear "howToSpot" guide and BOTH [reverseUrl, obverseUrl] in "detailPhotos" (Reverse FIRST, Obverse SECOND). For standard circulating coins where "needsCloseups" is false, return "detailPhotos": [].',
+      'For EVERY entry where "needsCloseups" is true, include a clear "howToSpot" guide and verified direct image URLs in "detailPhotos" following the exact order rules above (Packaged Set/Card/Box first for Sets & UNC/Proof; Reverse tails first for loose coins). For standard circulating coins where "needsCloseups" is false, return "detailPhotos": [].',
       JSON.stringify(compact),
-      'Return ONLY valid JSON array (no markdown fences, prices in USD): [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": ["reverseUrl", "obverseUrl"] }]'
+      'Return ONLY valid JSON array (no markdown fences, prices in USD): [{ "key": "...", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
     ).join('\n');
 
     const res = await callGemini({
@@ -572,8 +581,8 @@ async function aiPreloadFullAuList(allEntries, onProgress, includeDiscovery = tr
     '- ONLY include Australian legal-tender issues where the face value of the coin (or EVERY coin in the set) is STRICTLY LESS THAN $50 (e.g., 5c, 10c, 20c, 50c, $1, $2, $5, $10, $20, $25, or Set).',
     '- EXCLUDE all gold bullion coins, Perth Mint silver bullion series (Kookaburras, Kangaroos, Koalas, Eagles, Emus, Swans), Chinese Lunar coins, and PNC stamp/coin covers.',
     '- Keep Proof coins/sets in system "Proof" and non-proof Uncirculated coins/sets in system "Uncirculated".',
-    'Return ONLY valid JSON array of up to 60 major releases (prices in USD, single exact composition, [reverseUrl, obverseUrl] in detailPhotos, never Wikipedia URLs):',
-    '[{ "key": "AU_UNC_OR_PRF_YYYY_SLUG", "system": "Uncirculated | Proof", "denomination": "Set | $25 | $20 | $10 | $5 | $2 | $1 | 50c | 20c", "year": "YYYY", "label": "Full Official Release Title", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": ["reverseUrl", "obverseUrl"] }]'
+    'Return ONLY valid JSON array of up to 60 major releases (prices in USD, single exact composition, packaged set/card photo first in detailPhotos, never Wikipedia URLs):',
+    '[{ "key": "AU_UNC_OR_PRF_YYYY_SLUG", "system": "Uncirculated | Proof", "denomination": "Set | $25 | $20 | $10 | $5 | $2 | $1 | 50c | 20c", "year": "YYYY", "label": "Full Official Release Title", "mintage": "...", "composition": "...", "designer": "...", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "...", "detailPhotos": [] }]'
   ).join('\n');
   const extra = await callGemini({
     prompt: discoverPrompt,
@@ -728,16 +737,28 @@ async function aiCheckRamReleasesPreview(sinceIsoDate) {
     'For each release return ONLY year, denomination, name, and releaseType ("Proof", "UNC", or "Circulation").',
     'Return ONLY valid JSON array: [{ "year": "2027", "denomination": "$1", "name": "Official Release Name", "releaseType": "Proof | UNC | Circulation" }]'
   ).join('\n');
-  const res = await callGemini({
+async function aiImportAuCoinFromUrl(pageUrl) {
+  const cleanUrl = String(pageUrl || '').trim();
+  const prompt = Array.of(
+    'Use Google Search to inspect this exact numismatic reference page URL and extract complete Australian coin/variety/error/set details in US DOLLARS (USD):',
+    'Target URL: ' + cleanUrl,
+    ...AU_REF_HIERARCHY_LINES,
+    'TITLE & CLASSIFICATION RULES:',
+    '- Format "label" strictly as: [Year] [Denomination] [Official Name / Variety / Pattern / Error] (for single coins, e.g. "1966 50c Elizabeth II 2nd Portrait Pattern") or [Year] [Official Set Name] (for sets).',
+    '- Choose "system" from: "Decimal" (circulating/pattern/error 1966+ decimal), "PreDecimal" (1910–1964 £sd), "Uncirculated" (carded/boxed UNC releases), or "Proof" (Proof releases).',
+    '- Choose "entryType" from: "error" (for patterns, mules, overdates, or mint errors), "mintmark", "commemorative", "proof", "uncirculated", or "standard".',
+    '- Return ONLY valid JSON (no markdown fences, all prices in USD):',
+    '{ "system": "Decimal | PreDecimal | Uncirculated | Proof", "denomination": "50c | $1 | Penny | Set | etc", "year": "1966", "mintmark": "Canberra | None | etc", "label": "Standardized Title", "entryType": "error | mintmark | commemorative | proof | uncirculated | standard", "mintage": "Official mintage figure", "composition": "Single exact metal composition & weight", "designer": "Obverse & reverse designers", "priceAud": 0.0, "uncPriceAud": 0.0, "howToSpot": "Detailed identification & variety/error spot guide", "detailPhotos": ["reverseUrl", "obverseUrl"] }'
+  ).join('\n');
+  return await callGemini({
     prompt,
     images: new Array(),
     jsonMode: true,
     useGoogleSearch: true,
     requireGoogleSearch: true,
-    lightThinking: true,
-    taskLabel: 'Check RAM Releases Since ' + sinceLabel
+    lightThinking: false,
+    taskLabel: 'Import AU Coin URL: ' + cleanUrl
   });
-  return Array.isArray(res) ? res : new Array();
 }
 
 
