@@ -171,6 +171,7 @@ async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useG
         const rateErr = new Error('RATE_LIMIT_429: Google AI quota reached.');
         rateErr.isRateLimit = true;
         lastError = rateErr;
+        if (tier === 'free' && useGoogleSearch) return Promise.reject(rateErr);
         break;
       }
       if (res.status === 503 || res.status === 500 || res.status === 502) {
