@@ -2086,19 +2086,22 @@ async function runUnifiedRegradeAndReprice(uuid) {
 
 async function getLiveAuChecklist() {
   if (db.auChecklist) {
+    const deletedList = await getSetting('deletedAuKeys', new Array());
+    const deletedSet = new Set(Array.isArray(deletedList) ? deletedList : new Array());
     const existing = await db.auChecklist.toArray();
     const existingMap = new Map(existing.map((e) => [e.key, e]));
     if (typeof AU_CATALOG !== 'undefined' && typeof AU_CATALOG_MAP !== 'undefined') {
-      const toDelete = [];
+      const toDelete = new Array();
       for (const cur of existing) {
-        if (!AU_CATALOG_MAP[cur.key] && !cur.isCustomScanned) {
+        if ((!AU_CATALOG_MAP[cur.key] && !cur.isCustomScanned) || deletedSet.has(cur.key)) {
           toDelete.push(cur.key);
         }
       }
       if (toDelete.length) await db.auChecklist.bulkDelete(toDelete);
 
-      const toPut = [];
+      const toPut = new Array();
       for (const catEntry of AU_CATALOG) {
+        if (deletedSet.has(catEntry.key)) continue;
         const cur = existingMap.get(catEntry.key);
         if (!cur) {
           toPut.push(catEntry);
@@ -2470,9 +2473,32 @@ async function renderChecklistView() {
   ));
 }
 
+async function unmarkDeletedAuEntriesByLabel(labelStr) {
+  const targetLow = String(labelStr || '').trim().toLowerCase();
+  if (!targetLow) return;
+  const rawDel = await getSetting('deletedAuKeys', new Array());
+  const delArr = Array.isArray(rawDel) ? rawDel : new Array();
+  if (!delArr.length) return;
+  const catalogList = typeof AU_CATALOG !== 'undefined' ? AU_CATALOG : new Array();
+  const matchingKeys = new Set(
+    catalogList
+      .filter((c) => c.label.toLowerCase() === targetLow || c.shortLabel.toLowerCase() === targetLow)
+      .map((c) => c.key)
+  );
+  const nextDel = delArr.filter((k) => !matchingKeys.has(k));
+  if (nextDel.length !== delArr.length) await setSetting('deletedAuKeys', nextDel);
+}
+
 async function parseAndAddMissingAuCoins(rawText, fetchAiSpecs) {
   const lines = String(rawText || '').split('\n').map((l) => l.trim()).filter(Boolean);
   if (!lines.length) return showToast('Enter at least one URL or coin line first.');
+
+  for (const l of lines) {
+    if (!/^https?:\/\//i.test(l)) {
+      const cleanProbe = l.split('|').join(' ').split(',').join(' ').replace(/\s+/g, ' ').trim();
+      await unmarkDeletedAuEntriesByLabel(cleanProbe);
+    }
+  }
 
   const allCatalog = await getLiveAuChecklist();
   const existingLabels = new Set(allCatalog.map((c) => c.label.toLowerCase()));
@@ -2490,6 +2516,7 @@ async function parseAndAddMissingAuCoins(rawText, fetchAiSpecs) {
         const info = await aiImportAuCoinFromUrl(line);
         const label = String(info.label || '').trim();
         if (!label) continue;
+        await unmarkDeletedAuEntriesByLabel(label);
         if (existingLabels.has(label.toLowerCase())) {
           const dup = allCatalog.find((c) => c.label.toLowerCase() === label.toLowerCase());
           if (dup && lines.length === 1) {
@@ -2890,7 +2917,25 @@ async function renderAuNeededDetailView(key) {
           ? el('button', { className: 'py-2.5 rounded-xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold', text: '✕ Unmark Have', onclick: async () => { if (db.auChecklist) await db.auChecklist.put({ ...entry, manualHave: false, linkedItemUuid: '', updatedAt: new Date().toISOString() }); showToast('Returned to Needed list'); popView(); } })
           : null
       ])
-    ])
+    ]),
+    el('div', { className: 'pt-1' }, Array.of(
+      el('button', {
+        className: 'w-full py-2.5 rounded-2xl border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold active:bg-rose-100 transition',
+        text: '🗑️ Delete from AU List',
+        onclick: async () => {
+          if (!window.confirm('Delete "' + entry.label + '" from your AU List?')) return;
+          if (db.auChecklist) await db.auChecklist.delete(entry.key);
+          const rawDel = await getSetting('deletedAuKeys', new Array());
+          const delArr = Array.isArray(rawDel) ? rawDel : new Array();
+          if (!delArr.includes(entry.key)) {
+            delArr.push(entry.key);
+            await setSetting('deletedAuKeys', delArr);
+          }
+          showToast('Deleted from AU List');
+          popView();
+        }
+      })
+    ))
   );
   return root;
 }
@@ -3391,12 +3436,22 @@ async function runAuPreloadEntries(targetEntries, markFullDone = false) {
     renderApp();
   });
 }
+function isAuEntryAlreadyKnown(entry) {
+  if (!entry) return false;
+  return Boolean(
+    String(entry.mintage || '').trim() ||
+    String(entry.howToSpot || '').trim() ||
+    String(entry.designer || '').trim()
+  );
+}
+
 async function renderInitDebugView() {
   const routing = await getActiveApiRoutingState();
   const hasAnyKey = Boolean(routing.freeKey || routing.paidKey);
   const preloadedAt = await getSetting('auListPreloadedAt', '');
   const debugRamCheckedAt = await getSetting('debugRamLastCheckedAt', '');
   const debugRamReport = await getSetting('debugRamReportText', 'No RAM release check run yet.');
+  const logLevel = typeof getDebugLogLevel === 'function' ? await getDebugLogLevel() : 'minimal';
 
   let sampleCount = 3;
   let recentCount = 4;
@@ -3417,9 +3472,24 @@ async function renderInitDebugView() {
     el('span', { text: label })
   ));
 
+  const logRadioOpt = (val, label) => el('label', { className: 'flex items-center gap-1.5 text-xs font-semibold cursor-pointer ' + (logLevel === val ? 'text-slate-900' : 'text-slate-500') }, Array.of(
+    el('input', {
+      type: 'radio',
+      name: 'debug-log-level-radio',
+      checked: logLevel === val,
+      className: 'accent-slate-900 w-4 h-4',
+      onchange: async () => {
+        await setSetting('debugLogLevel', val);
+        renderApp();
+      }
+    }),
+    el('span', { text: label })
+  ));
+
   const sampleInput = el('input', { type: 'number', min: '1', max: '25', value: '3', className: 'w-16 bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 text-xs font-bold text-center text-slate-900', oninput: (e) => { sampleCount = Math.max(1, Number(e.target.value) || 3); } });
   const recentInput = el('input', { type: 'number', min: '1', max: '50', value: '4', className: 'w-16 bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 text-xs font-bold text-center text-slate-900', oninput: (e) => { recentCount = Math.max(1, Number(e.target.value) || 4); } });
   const oldestInput = el('input', { type: 'number', min: '1', max: '50', value: '4', className: 'w-16 bg-slate-50 border border-slate-200 rounded-xl px-2 py-2 text-xs font-bold text-center text-slate-900', oninput: (e) => { oldestCount = Math.max(1, Number(e.target.value) || 4); } });
+
   return el('div', { className: 'space-y-3.5 pb-8' }, Array.of(
     el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2.5' }, Array.of(
       el('div', { className: 'flex items-center justify-between' }, Array.of(
@@ -3433,16 +3503,22 @@ async function renderInitDebugView() {
         onclick: async () => {
           try {
             const allCatalog = await getLiveAuChecklist();
-            const unpopulated = allCatalog.filter((e) => {
-              const needsPhotos = Boolean(e.isDistinctDesign || e.entryType !== 'standard' || (e.mintmark && e.mintmark !== 'None'));
-              const hasPhotos = Array.isArray(e.detailPhotos) && e.detailPhotos.length > 0;
-              return !e.mintage || (needsPhotos && !hasPhotos);
-            });
-            if (!unpopulated.length) return showToast('All AU List entries already have specs & photos!');
+            const unpopulated = allCatalog.filter((e) => !isAuEntryAlreadyKnown(e));
+            if (!unpopulated.length) return showToast('All AU List entries already have specs/descriptions!');
             await runAuPreloadEntries(unpopulated, true);
           } catch (err) { showToast(err.message || 'Full pre-load failed.'); }
         }
       })
+    )),
+    el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-2' }, Array.of(
+      el('div', { className: 'flex items-center justify-between' }, Array.of(
+        el('span', { className: 'font-bold text-sm text-slate-900', text: '📋 Debug Logging Level' }),
+        el('span', { className: 'text-[10px] font-semibold text-slate-400', text: logLevel === 'full' ? '2h retention' : '24h retention' })
+      )),
+      el('div', { className: 'grid grid-cols-2 gap-2 bg-slate-50 border border-slate-200/80 rounded-xl px-3 py-2' }, Array.of(
+        logRadioOpt('minimal', 'Minimal (24h)'),
+        logRadioOpt('full', 'Full (2h)')
+      ))
     )),
     el('div', { className: 'bg-white rounded-2xl border border-slate-200 p-4 shadow-xs space-y-3.5' }, Array.of(
       el('div', { className: 'space-y-2' }, Array.of(
@@ -3465,7 +3541,9 @@ async function renderInitDebugView() {
                 const allCatalog = await getLiveAuChecklist();
                 const picked = new Array();
                 for (const sys of Array.of('Decimal', 'PreDecimal', 'Uncirculated', 'Proof')) {
-                  const sysEntries = allCatalog.filter((e) => e.system === sys).sort((a, b) => (parseInt(a.year, 10) || 0) - (parseInt(b.year, 10) || 0));
+                  const sysEntries = allCatalog
+                    .filter((e) => e.system === sys && !isAuEntryAlreadyKnown(e))
+                    .sort((a, b) => (parseInt(a.year, 10) || 0) - (parseInt(b.year, 10) || 0));
                   const byDenom = new Map();
                   for (const e of sysEntries) {
                     const arr = byDenom.get(e.denomination) || new Array();
@@ -3473,6 +3551,7 @@ async function renderInitDebugView() {
                   }
                   for (const arr of byDenom.values()) picked.push(...arr);
                 }
+                if (!picked.length) return showToast('All sample AU List entries already have specs/descriptions!');
                 await runAuPreloadEntries(picked, false);
               } catch (err) { showToast(err.message || 'Sample pre-load failed.'); }
             }
@@ -3561,8 +3640,9 @@ async function renderInitDebugView() {
       el('div', { className: 'flex items-center justify-between' }, Array.of(
         el('div', {}, Array.of(
           el('div', { className: 'font-bold text-sm text-slate-900', text: '🐞 Debug Log' }),
-          el('div', { className: 'text-[11px] font-semibold text-slate-400', text: 'Last 1 Hour • Version: v' + (window.APP_VERSION || '43') })
+          el('div', { className: 'text-[11px] font-semibold text-slate-400', text: (logLevel === 'full' ? 'Last 2 Hours (Full)' : 'Last 24 Hours (Minimal)') + ' • Version: v' + (window.APP_VERSION || '44') })
         )),
+
         el('button', {
           className: 'px-3 py-1.5 rounded-xl bg-slate-900 text-white text-xs font-bold active:scale-95 transition',
           text: '📋 Copy Log',
