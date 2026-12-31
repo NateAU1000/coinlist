@@ -153,14 +153,14 @@ async function executeGeminiWithKey(apiKey, tier, parts, { jsonMode = true, useG
         await recordTokenUsage(tier, json.usageMetadata);
         const text = (json.candidates && json.candidates.at(0) && json.candidates.at(0).content && json.candidates.at(0).content.parts && json.candidates.at(0).content.parts.map((p) => p.text || '').join('')) || '';
         if (typeof logDebug === 'function') {
-          await logDebug('AI_OK', model + ' HTTP 200 in ' + elapsed + 'ms (grounded=' + useGoogleSearch + ')', { tokens: json.usageMetadata || {}, preview: text.slice(0, 140) });
+          await logDebug('AI_OK', model + ' HTTP 200 in ' + elapsed + 'ms (grounded=' + useGoogleSearch + ')', { tokens: json.usageMetadata || {}, response: text });
         }
         if (!jsonMode) return text;
         const parsed = parseGroundedJson(text);
         return useGoogleSearch ? parsed : sanitizeUngroundedOutput(parsed);
       }
       const errText = await res.text();
-      if (typeof logDebug === 'function') await logDebug('AI_ERR', model + ' HTTP ' + res.status + ' in ' + elapsed + 'ms', errText.slice(0, 160));
+      if (typeof logDebug === 'function') await logDebug('AI_ERR', model + ' HTTP ' + res.status + ' in ' + elapsed + 'ms', errText);
       if (res.status === 429) {
         const isDailyQuota = useGoogleSearch || (/per_day|daily|quota exceeded|limit:\s*0/i.test(errText) && !/per_minute/i.test(errText));
         if (!isDailyQuota && attempt === 0) {
