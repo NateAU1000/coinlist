@@ -91,16 +91,34 @@ async function setSetting(key, value) {
   await db.settings.put({ key, value });
 }
 
+async function getDebugLogLevel() {
+  const lvl = await getSetting('debugLogLevel', 'minimal');
+  return lvl === 'full' ? 'full' : 'minimal';
+}
+
 async function logDebug(tag, message, meta = null) {
   try {
+    const level = await getDebugLogLevel();
+    if (level === 'minimal' && tag === 'IMG_PROBE') return;
     const now = Date.now();
-    const cutoff = now - 60 * 60 * 1000;
+    const retentionMs = level === 'full' ? (2 * 60 * 60 * 1000) : (24 * 60 * 60 * 1000);
+    const cutoff = now - retentionMs;
     const raw = await getSetting('debugLogs', new Array());
     const recent = (Array.isArray(raw) ? raw : new Array()).filter((e) => (e && e.ts ? e.ts >= cutoff : false));
     const stamp = new Date(now).toTimeString().slice(0, 8);
-    const detail = meta ? ' | ' + (typeof meta === 'string' ? meta : JSON.stringify(meta)) : '';
+    let detail = '';
+    if (meta) {
+      if (level === 'full') {
+        detail = ' | ' + (typeof meta === 'string' ? meta : JSON.stringify(meta));
+      } else if (typeof meta === 'string') {
+        detail = ' | ' + meta.slice(0, 160);
+      } else if (meta && typeof meta === 'object') {
+        const slim = meta.tokens ? { tokens: meta.tokens, preview: String(meta.response || meta.preview || '').slice(0, 140) } : meta;
+        detail = ' | ' + JSON.stringify(slim).slice(0, 220);
+      }
+    }
     recent.push({ ts: now, line: '[' + stamp + '] [' + tag + '] ' + message + detail });
-    await setSetting('debugLogs', recent.slice(-300));
+    await setSetting('debugLogs', recent.slice(-400));
   } catch (_) {}
 }
 
@@ -109,6 +127,7 @@ async function getDebugLogText() {
   const list = Array.isArray(raw) ? raw : new Array();
   return list.length ? list.map((e) => e.line).join('\n') : 'No debug events recorded yet.';
 }
+
 
 async function ensurePersistentStorage() {
   if (navigator.storage && navigator.storage.persist) {
