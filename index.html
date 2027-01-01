@@ -9,7 +9,7 @@
   <link rel="manifest" href="./manifest.json?v=5" />
   <title>CoinList</title>
   <script>
-    var APP_VERSION = '44';
+    var APP_VERSION = '45';
     window.onerror = function(msg, url, line) {
       var box = document.getElementById('err-banner');
       if (box) {
@@ -55,8 +55,8 @@
         <span id="online-pill" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
           <span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Online
         </span>
-        <span id="sync-pill" onclick="openSettingsModal()" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-600 border border-slate-200 cursor-pointer">
-          iCloud: Off
+        <span id="sync-pill" onclick="openSettingsModal()" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-rose-50 text-rose-700 border border-rose-200 flex items-center gap-1 cursor-pointer">
+          <span class="w-1.5 h-1.5 rounded-full bg-rose-500"></span> iCloud
         </span>
         <button id="settings-btn" onclick="openSettingsModal()" aria-label="Settings" class="p-1.5 rounded-full text-blue-600 hover:bg-blue-50 active:scale-95 transition">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
@@ -100,6 +100,7 @@
     (function() {
       var proto = 'https:' + '//';
       var v = '?v=' + (window.APP_VERSION || '26');
+      var needsV45Migration = localStorage.getItem('coinlist_migrated_v45') !== '1';
       var scripts = Array.of(
         proto + Array.of('cdn', 'tailwindcss', 'com').join('.'),
         proto + Array.of('unpkg', 'com').join('.') + '/dexie@3.2.4/dist/dexie.min.js',
@@ -111,9 +112,15 @@
         './au-catalog.js' + v,
         './app.js' + v
       );
+      if (needsV45Migration) scripts.push('./migrations.js' + v);
       function loadNext(idx) {
         if (idx >= scripts.length) {
-          if (typeof renderApp === 'function') renderApp();
+          var finishBoot = function() { if (typeof renderApp === 'function') renderApp(); };
+          if (needsV45Migration && typeof runCoinListV45Migration === 'function') {
+            runCoinListV45Migration().then(finishBoot).catch(finishBoot);
+          } else {
+            finishBoot();
+          }
           return;
         }
         var s = document.createElement('script');
