@@ -78,8 +78,7 @@ function resolveListThumbnail(item) {
   if (typeof item.listThumbnailOverride === 'number' && item.extraImages && item.extraImages[item.listThumbnailOverride]) {
     return item.extraImages[item.listThumbnailOverride];
   }
-  if (item.isCommemorative && item.backImage) return item.backImage;
-  return item.frontImage || item.backImage || (item.extraImages && item.extraImages[0]) || '';
+  return item.backImage || item.frontImage || (item.extraImages && item.extraImages[0]) || '';
 }
 
 async function getSetting(key, fallback = '') {
