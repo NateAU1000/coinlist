@@ -68,13 +68,13 @@ const AU_DENOMINATIONS = {
 };
 AU_DENOMINATIONS.Proof = Array.of(
   { id: 'Set', name: 'Proof Sets', metal: 'Proof Multi-Coin Set', color: '#a855f7', ring: '#6b21a8', order: 1 },
-  { id: '50c', name: '50c Proof', metal: 'Cupro-Nickel', color: '#e2e8f0', ring: '#64748b', order: 2 },
-  { id: '$1', name: '$1 Proof', metal: 'Silver .999', color: '#eab308', ring: '#a16207', order: 3 },
-  { id: '$2', name: '$2 Proof', metal: 'Silver .999', color: '#eab308', ring: '#a16207', order: 4 },
+  { id: '50c', name: '50c Proof', metal: 'Silver .800', color: '#e2e8f0', ring: '#64748b', order: 2 },
+  { id: '$1', name: '$1 Proof', metal: 'Silver .925', color: '#eab308', ring: '#a16207', order: 3 },
+  { id: '$2', name: '$2 Proof', metal: 'Aluminium-Bronze', color: '#eab308', ring: '#a16207', order: 4 },
   { id: '$5', name: '$5 Proof', metal: 'Silver .999', color: '#eab308', ring: '#a16207', order: 5 },
   { id: '$10', name: '$10 Silver Proof', metal: 'Silver .925', color: '#f1f5f9', ring: '#64748b', order: 6 },
   { id: '$20', name: '$20 Silver Proof', metal: 'Silver .999', color: '#f1f5f9', ring: '#64748b', order: 7 },
-  { id: '$25', name: '$25 Silver Proof', metal: 'Silver .999', color: '#f1f5f9', ring: '#64748b', order: 8 }
+  { id: '$25', name: '$25 Proof', metal: 'Silver .999', color: '#f1f5f9', ring: '#64748b', order: 8 }
 );
 
 AU_DENOMINATIONS.PreDecimal = Array.of(
@@ -208,6 +208,17 @@ function buildStarterAuCatalogArray() {
     '2020|Donation Dollar|3', '2021|Donation Dollar|3',
     '2022|Australian Dinosaurs – Australovenator|4', '2022|Australian Dinosaurs – Diamantinasaurus|4',
     '2022|Australian Dinosaurs – Kunbarrasaurus|4', '2022|Australian Dinosaurs – Leaellynasaura|4',
+    '2022|Australian Dinosaurs – Elaphrosaurine|4',
+    '2023|AFL Premiership|4', '2023|AFLW Premiership|4',
+    '2023|FIFA Women\'s World Cup – Matildas Goalkeeper|4', '2023|FIFA Women\'s World Cup – Matildas Heading|4',
+    '2023|FIFA Women\'s World Cup – Matildas Shooting|4', '2023|FIFA Women\'s World Cup – Matildas Tackling|4',
+    '2024|AFL Premiership|4', '2024|AFLW Premiership|4',
+    '2024|Bluey Dollarbucks – Bluey|4', '2024|Bluey Dollarbucks – Bingo|4',
+    '2025|The Big Bogan (Aussie Big Things 2)|4', '2025|The Big Bowerbird (Aussie Big Things 2)|4',
+    '2025|The Big Bunch of Bananas (Aussie Big Things 2)|4', '2025|The Big Cassowary (Aussie Big Things 2)|4',
+    '2025|The Big Chook (Aussie Big Things 2)|4', '2025|The Big Dugong (Aussie Big Things 2)|4',
+    '2025|The Big Galah (Aussie Big Things 2)|4', '2025|The Big Marron (Aussie Big Things 2)|4',
+    '2025|The Big Peg (Aussie Big Things 2)|4', '2025|The Big Strawberry (Aussie Big Things 2)|4',
     '2026|Mob of Six Roos|4',
     '2019|A – Australia Post (Great Aussie Coin Hunt 1)|4', '2019|B – Boomerang (Great Aussie Coin Hunt 1)|4',
     '2019|C – Cricket (Great Aussie Coin Hunt 1)|4', '2019|D – Didgeridoo (Great Aussie Coin Hunt 1)|4',
@@ -301,102 +312,127 @@ function buildStarterAuCatalogArray() {
     '2026|Bingo and Bluey – Coloured Bluey|9', '2026|Bingo and Bluey – Coloured Bingo|9',
     '2026|Bingo and Bluey – Camping|8', '2026|Bingo and Bluey – Rain|8',
     '2026|Bingo and Bluey – Granny Mobile|8', '2026|Bingo and Bluey – Baby Race|8',
-    '2026|Bingo and Bluey – Sleepytime|8', '2026|2026 Australian Commonwealth Games Team|7',
-    '2026|Bright Ideas|7', '2026|Our Animals, Our Country|7'
+    '2026|Bingo and Bluey – Sleepytime|8',
+    '2026|XXIII Commonwealth Games Glasgow – Artistic Gymnast|7',
+    '2026|XXIII Commonwealth Games Glasgow – Athletics Competitor|7',
+    '2026|XXIII Commonwealth Games Glasgow – Wheelchair Basketball|7',
+    '2026|Bright Ideas|7', '2026|Our Animals, Our Country|7',
+    '2019|Remembrance Day (Gold / Uncoloured Poppy – 2019 Issue)|10',
+    '2019|Remembrance Day (Red Poppy – 2019 Issue)|25',
+    '2019|60th Anniversary of Queen Elizabeth II\'s Coronation (2019 Issue)|20',
+    '2019|Remembrance Day Peace Dove (2019 Issue)|12',
+    '2019|Lest We Forget – ANZAC Cove (2019 Issue)|10',
+    '2019|Remembrance Day – In Flanders Fields (2019 Issue)|12',
+    '2019|50th Anniversary of Decimal Currency (2019 Issue)|10',
+    '2019|Lest We Forget – Napier Waller\'s Mosaic (2019 Issue)|10',
+    '2019|Remembrance Day – Rosemary (2019 Issue)|10',
+    '2019|Lest We Forget – Eternal Flame (2019 Issue)|10'
   ), 7);
 
   for (let y = 1966; y <= 2026; y++) {
-    add({ key: 'AU_UNC_SET_' + y, system: 'Uncirculated', denomination: 'Set', year: y, label: y + ' RAM Uncirculated Mint Set', shortLabel: y + ' Mint Set', entryType: 'uncirculated', isDistinctDesign: true, defaultPriceAud: y <= 1975 ? 45 : y >= 2020 ? 35 : 28 });
-    add({ key: 'AU_PRF_SET_' + y, system: 'Proof', denomination: 'Set', year: y, label: y + ' RAM Proof Coin Set', shortLabel: y + ' Proof Set', entryType: 'proof', isDistinctDesign: true, defaultPriceAud: y === 1966 ? 190 : y >= 2020 ? 120 : 65 });
+    if (y !== 1967 && y !== 1968) {
+      add({ key: 'AU_UNC_SET_' + y, system: 'Uncirculated', denomination: 'Set', year: y, label: y + ' Six-Coin Uncirculated Year Set', shortLabel: y + ' UNC Set', entryType: 'uncirculated', isDistinctDesign: true, defaultPriceAud: y <= 1975 ? 45 : y >= 2020 ? 35 : 28 });
+      add({ key: 'AU_PRF_SET_' + y, system: 'Proof', denomination: 'Set', year: y, label: y + ' Six-Coin Proof Year Set', shortLabel: y + ' Proof Set', entryType: 'proof', isDistinctDesign: true, defaultPriceAud: y === 1966 ? 190 : y >= 2020 ? 120 : 65 });
+    }
   }
 
-  const babyYears = '1995 2000 2005 2010 2015 2016 2020 2024 2025 2026'.split(' ').map(Number);
-  for (const by of babyYears) {
-    add({ key: 'AU_UNC_BABY_' + by, system: 'Uncirculated', denomination: 'Set', year: by, label: by + ' RAM Baby Uncirculated Mint Set', shortLabel: by + ' Baby Set', entryType: 'uncirculated', isDistinctDesign: true, defaultPriceAud: 55 });
-    add({ key: 'AU_PRF_BABY_' + by, system: 'Proof', denomination: 'Set', year: by, label: by + ' RAM Baby Proof Coin Set', shortLabel: by + ' Baby Proof', entryType: 'proof', isDistinctDesign: true, defaultPriceAud: 135 });
+  const babyUncYears = '1995 2000 2005 2010 2015 2016 2020 2024 2025 2026'.split(' ').map(Number);
+  for (const by of babyUncYears) {
+    add({ key: 'AU_UNC_BABY_' + by, system: 'Uncirculated', denomination: 'Set', year: by, label: by + ' Baby Uncirculated Coin Set', shortLabel: by + ' Baby UNC', entryType: 'uncirculated', isDistinctDesign: true, defaultPriceAud: 55 });
+  }
+  const babyPrfYears = '2010 2015 2016 2020 2024 2025 2026'.split(' ').map(Number);
+  for (const by of babyPrfYears) {
+    add({ key: 'AU_PRF_BABY_' + by, system: 'Proof', denomination: 'Set', year: by, label: by + ' Baby Proof Coin Set', shortLabel: by + ' Baby Proof', entryType: 'proof', isDistinctDesign: true, defaultPriceAud: 135 });
   }
   const ncltReleases = Array.of(
-    'Uncirculated|Set|2001|2001 Centenary of Federation 20-Coin Uncirculated Collection ($1, 50c & 20c)|160',
-    'Uncirculated|Set|2019|2019 Great Aussie Coin Hunt 1 Uncirculated Tube/Folder Set (26 x $1)|75',
-    'Uncirculated|Set|2021|2021 Great Aussie Coin Hunt 2 Uncirculated Tube/Folder Set (26 x $1)|75',
-    'Uncirculated|Set|2022|2022 Great Aussie Coin Hunt 3 Uncirculated Tube/Folder Set (26 x $1)|75',
-    'Uncirculated|Set|2023|2023 Aussie Big Things Uncirculated Folder Set (10 x $1)|38',
-    'Uncirculated|Set|2024|2024 Bluey Dollarbucks Uncirculated 3-Coin Set ($1)|35',
-    'Uncirculated|$5|1988|1988 Opening of Parliament House $5|10', 'Uncirculated|$5|1990|1990 75th Anniversary of ANZAC $5|12',
-    'Uncirculated|$5|1992|1992 International Year of Space $5|12', 'Uncirculated|$5|1994|1994 Centenary of Women\'s Enfranchisement $5|12',
-    'Uncirculated|$5|1996|1996 Sir Donald Bradman $5|15', 'Uncirculated|$5|1998|1998 Royal Flying Doctor Service $5|14',
-    'Uncirculated|$5|2000|2000 Phar Lap Bi-Metal $5|15', 'Uncirculated|$5|2001|2001 Sir Donald Bradman Federation Tribute $5|15',
-    'Uncirculated|$5|2002|2002 Battle of Sunda Strait HMAS Perth $5|15', 'Uncirculated|$5|2002|2002 Battle of Sunda Strait USS Houston $5|15',
-    'Uncirculated|$5|2003|2003 Rugby World Cup $5|15', 'Uncirculated|$5|2004|2004 150 Years of Steam Railways $5|15',
-    'Uncirculated|$5|2004|2004 Bicentenary of Tasmania H Mintmark $5|15', 'Uncirculated|$5|2004|2004 Sydney to Athens Olympic Heritage $5|15',
-    'Uncirculated|$5|2005|2005 Australian Open Tennis Centenary $5|14', 'Uncirculated|$5|2006|2006 400th Anniversary of Dutch Voyages Duyfken $5|14',
-    'Uncirculated|$5|2006|2006 XVIII Commonwealth Games Queen\'s Baton Relay $5|14', 'Uncirculated|$5|2006|2006 XVIII Commonwealth Games Sporting Spirit $5|14',
-    'Uncirculated|$5|2007|2007 Centenary of Surf Life Saving $5|14', 'Uncirculated|$5|2008|2008 Centenary of Sir Donald Bradman\'s Birth $5|15',
-    'Uncirculated|$5|2011|2011 Remembrance Day Red Poppy Coloured $5|25', 'Uncirculated|$5|2011|2011 Royal Visit of Queen Elizabeth II $5|15',
-    'Uncirculated|$5|2014|2014 Centenary of ANZAC Triangular Silver $5|45', 'Uncirculated|$5|2015|2015 Australian Bravery Gold-Plated Silver $5|55',
-    'Uncirculated|$5|2015|2015 Australian Lighthouses Silver $5|45', 'Uncirculated|$5|2016|2016 Lest We Forget Triangular Silver $5|45',
-    'Uncirculated|$5|2023|2023 Australian World Heritage Coloured $5|18', 'Uncirculated|$5|2023|2023 FIFA Women\'s World Cup 0.5g Gold Frosted $5|95',
-    'Uncirculated|$5|2023|2023 Mini Money Emu 0.5g Gold Frosted $5|95',
-    'Uncirculated|$2|2012|2012 Remembrance Day Red Poppy $2 C Mintmark (Carded)|140',
-    'Uncirculated|$2|2013|2013 Coronation Purple Stripe $2 C Mintmark (Carded)|95',
-    'Uncirculated|$2|2014|2014 Remembrance Day Green Dove $2 C Mintmark (Carded)|45',
-    'Uncirculated|$2|2015|2015 Red Flanders Fields $2 C Mintmark (Carded)|65',
-    'Uncirculated|$2|2016|2016 Rio Olympic Team $2 C Mintmark (Carded)|30',
-    'Uncirculated|$2|2021|2021 Aboriginal Flag 50th Anniversary $2 C Mintmark (Carded)|28',
-    'Uncirculated|$2|2022|2022 Honey Bee $2 C Mintmark (Carded)|28',
-    'Uncirculated|$2|2023|2023 Vegemite Centenary $2 C Mintmark (Carded)|25',
-    'Uncirculated|$2|2024|2024 Animals in Remembrance $2 C Mintmark (Carded)|22',
-    'Uncirculated|$1|1992|1992 Barcelona Olympic $1 (Carded)|15',
-    'Uncirculated|$1|1995|1995 Waltzing Matilda $1 C/S/M/B Mintmark (Carded)|14',
-    'Uncirculated|$1|1998|1998 Howard Florey $1 C/S/M/B Mintmark (Carded)|12',
-    'Uncirculated|$1|2000|2000 HMAS Sydney II $1 C Mintmark (Carded)|15',
-    'Uncirculated|$1|2003|2003 Vietnam Veterans $1 (Carded)|12',
-    'Uncirculated|$1|2004|2004 Eureka Stockade 150th Anniversary $1 C/M/S/B (Carded)|14',
-    'Uncirculated|$1|2013|2013 Black Caviar $1 C Mintmark (Carded)|18',
-    'Uncirculated|$1|2020|2020 Tooth Fairy $1 Kit (Carded)|22',
-    'Uncirculated|$1|2024|2024 Bluey Dollarbucks $1 (Carded)|20',
-    'Uncirculated|50c|2016|2016 50th Anniversary Round 50c (Carded)|18',
-    'Uncirculated|20c|2020|2020 AC/DC 20c Collector Coin (Carded)|20',
-    'Proof|Set|2001|2001 Centenary of Federation 20-Coin Proof Collection ($1, 50c & 20c)|290',
-    'Proof|Set|2022|2022 The Royal Ladies $25 Fine Silver Proof Coin Set|480',
-    'Proof|Set|2023|2023 The Royal Ladies Queen Elizabeth II & Consorts $25 Silver Proof Set|450',
-    'Proof|Set|2024|2024 The Royal Ladies $25 Fine Silver Proof Coin Set|440',
-    'Proof|Set|1997|1997-2000 Sydney 2000 Olympic Games $20 Silver Proof Collection|650',
-    'Proof|Set|2016|2016 50th Anniversary of Decimal Currency Fine Silver Proof Set|340',
-    'Proof|$25|2017|2017 Centenary of Trans-Australian Railway $25 Silver Proof|160',
-    'Proof|$25|2018|2018 Centenary of Armistice $25 Gold-Plated Silver Proof|175',
-    'Proof|$25|2019|2019 50th Anniversary of Moon Landing $25 Domed Silver Proof|220',
-    'Proof|$25|2020|2020 75th Anniversary of End of WWII $25 Silver Proof|170',
-    'Proof|$25|2022|2022 Queen Elizabeth II Platinum Jubilee $25 Silver Proof|185',
-    'Proof|$25|2023|2023 Coronation of King Charles III $25 Silver Proof|185',
-    'Proof|$20|1995|1995 50th Anniversary of End of WWII $20 Silver Proof|85',
-    'Proof|$20|1997|1997 Sydney 2000 Olympic Games Series 1 $20 Silver Proof|80',
-    'Proof|$20|1998|1998 Sydney 2000 Olympic Games Series 2 $20 Silver Proof|80',
-    'Proof|$20|1999|1999 Sydney 2000 Olympic Games Series 3 $20 Silver Proof|80',
-    'Proof|$20|2000|2000 Sydney 2000 Olympic Games Series 4 $20 Silver Proof|80',
-    'Proof|$20|2001|2001 Centenary of Federation $20 Silver Proof|85',
-    'Proof|$20|2003|2003 Queen Elizabeth II Coronation 50th Anniversary $20 Silver Proof|85',
-    'Proof|$20|2006|2006 XVIII Commonwealth Games Melbourne $20 Silver Proof|80',
-    'Proof|$20|2008|2008 Centenary of Australian Rugby League $20 Silver Proof|80',
-    'Proof|$10|1982|1982 Brisbane Commonwealth Games Silver Proof $10|32',
-    'Proof|$10|1985|1985 State Series Victoria Silver Proof $10|32',
-    'Proof|$10|1988|1988 Australian Bicentenary First Fleet Silver Proof $10|35',
-    'Proof|$10|1989|1989 Birds of Australia Kookaburra Silver Proof $10|35',
-    'Proof|$10|1995|1995 Endangered Species Numbat Silver Proof $10|38',
-    'Proof|$10|1999|1999 Millennium Past Series Silver Proof $10|40',
-    'Proof|$5|1988|1988 Opening of Parliament House Silver Proof $5|35',
-    'Proof|$5|1990|1990 75th Anniversary of ANZAC Silver Proof $5|38',
-    'Proof|$5|1996|1996 Sir Donald Bradman Bi-Metal Proof $5|45',
-    'Proof|$5|2000|2000 Phar Lap Bi-Metal Proof $5|45',
-    'Proof|$5|2011|2011 Remembrance Day Red Poppy Silver Proof $5|95',
-    'Proof|$5|2014|2014 Centenary of ANZAC Triangular Silver Proof $5|90',
-    'Proof|$5|2021|2021 Southern Sky Crux Domed Silver Proof $5|110',
-    'Proof|$2|2012|2012 Red Poppy Silver Proof $2 (Cased)|165',
-    'Proof|$2|2013|2013 Coronation Purple Stripe Silver Proof $2 (Cased)|120',
-    'Proof|$1|1984|1984 First $1 Silver Proof (Cased)|30',
-    'Proof|$1|1993|1993 Kangaroo at Sunset Silver Proof $1 (Cased)|55',
-    'Proof|50c|1966|1966 Round 50c Silver Proof (Cased)|85',
-    'Proof|50c|1970|1970 Captain Cook 50c Proof (Cased)|25'
+    'Uncirculated|Set|2021|2021 Great Aussie Coin Hunt 2 Uncirculated Folder Set (26 x $1)|75|Multi-Coin Set',
+    'Uncirculated|Set|2022|2022 Great Aussie Coin Hunt 3 Uncirculated Folder Set (26 x $1)|75|Multi-Coin Set',
+    'Uncirculated|Set|2023|2023 Aussie Big Things Uncirculated Folder Set (10 x $1)|38|Multi-Coin Set',
+    'Uncirculated|$5|1988|1988 Opening of Parliament House $5|10|Aluminium-Bronze',
+    'Uncirculated|$5|1990|1990 75th Anniversary of ANZAC $5|12|Aluminium-Bronze',
+    'Uncirculated|$5|1992|1992 International Year of Space $5|12|Aluminium-Bronze',
+    'Uncirculated|$5|1994|1994 Centenary of Women\'s Enfranchisement $5|12|Bi-Metal (Aluminium-Bronze / Cupro-Nickel)',
+    'Uncirculated|$5|1996|1996 Sir Donald Bradman $5|15|Bi-Metal (Aluminium-Bronze / Cupro-Nickel)',
+    'Uncirculated|$5|1998|1998 Royal Flying Doctor Service $5|14|Aluminium-Bronze',
+    'Uncirculated|$5|2000|2000 Phar Lap Bi-Metal $5|15|Bi-Metal (Aluminium-Bronze / Cupro-Nickel)',
+    'Uncirculated|$5|2001|2001 Sir Donald Bradman Federation Tribute $5|15|Bi-Metal (Aluminium-Bronze / Cupro-Nickel)',
+    'Uncirculated|$5|2002|2002 Battle of Sunda Strait HMAS Perth $5|15|Aluminium-Bronze',
+    'Uncirculated|$5|2002|2002 Battle of Sunda Strait USS Houston $5|15|Aluminium-Bronze',
+    'Uncirculated|$5|2003|2003 Rugby World Cup $5|15|Aluminium-Bronze',
+    'Uncirculated|$5|2004|2004 150 Years of Steam Railways $5|15|Aluminium-Bronze',
+    'Uncirculated|$5|2004|2004 Bicentenary of Tasmania H Mintmark $5|15|Aluminium-Bronze',
+    'Uncirculated|$5|2004|2004 Sydney to Athens Olympic Heritage $5|15|Aluminium-Bronze',
+    'Uncirculated|$5|2005|2005 Australian Open Tennis Centenary $5|14|Aluminium-Bronze',
+    'Uncirculated|$5|2006|2006 400th Anniversary of Dutch Voyages Duyfken $5|14|Aluminium-Bronze',
+    'Uncirculated|$5|2006|2006 XVIII Commonwealth Games Queen\'s Baton Relay $5|14|Aluminium-Bronze',
+    'Uncirculated|$5|2006|2006 XVIII Commonwealth Games Sporting Spirit $5|14|Aluminium-Bronze',
+    'Uncirculated|$5|2007|2007 Centenary of Surf Life Saving $5|14|Aluminium-Bronze',
+    'Uncirculated|$5|2008|2008 Centenary of Sir Donald Bradman\'s Birth $5|15|Aluminium-Bronze',
+    'Uncirculated|$5|2011|2011 Remembrance Day Red Poppy Coloured $5|25|Aluminium-Bronze',
+    'Uncirculated|$5|2011|2011 Royal Visit of Queen Elizabeth II $5|15|Aluminium-Bronze',
+    'Uncirculated|$5|2023|2023 Australian World Heritage Coloured $5|18|Aluminium-Bronze',
+    'Uncirculated|$2|2012|2012 Remembrance Day Red Poppy $2 C Mintmark (Carded)|140|Aluminium-Bronze',
+    'Uncirculated|$2|2013|2013 Coronation Purple Stripe $2 C Mintmark (Carded)|95|Aluminium-Bronze',
+    'Uncirculated|$2|2014|2014 Remembrance Day Green Dove $2 C Mintmark (Carded)|45|Aluminium-Bronze',
+    'Uncirculated|$2|2015|2015 Red Flanders Fields $2 C Mintmark (Carded)|65|Aluminium-Bronze',
+    'Uncirculated|$2|2016|2016 Rio Olympic Team $2 C Mintmark (Carded)|30|Aluminium-Bronze',
+    'Uncirculated|$2|2021|2021 Aboriginal Flag 50th Anniversary $2 C Mintmark (Carded)|28|Aluminium-Bronze',
+    'Uncirculated|$2|2022|2022 Honey Bee $2 C Mintmark (Carded)|28|Aluminium-Bronze',
+    'Uncirculated|$2|2023|2023 Vegemite Centenary $2 C Mintmark (Carded)|25|Aluminium-Bronze',
+    'Uncirculated|$2|2024|2024 Animals in Remembrance $2 C Mintmark (Carded)|22|Aluminium-Bronze',
+    'Uncirculated|$1|1992|1992 Barcelona Olympic $1 (Carded)|15|Aluminium-Bronze',
+    'Uncirculated|$1|1995|1995 Waltzing Matilda $1 C Mintmark (Carded)|14|Aluminium-Bronze',
+    'Uncirculated|$1|1998|1998 Howard Florey $1 C Mintmark (Carded)|12|Aluminium-Bronze',
+    'Uncirculated|$1|2000|2000 HMAS Sydney II $1 C Mintmark (Carded)|15|Aluminium-Bronze',
+    'Uncirculated|$1|2003|2003 Vietnam Veterans $1 (Carded)|12|Aluminium-Bronze',
+    'Uncirculated|$1|2004|2004 Eureka Stockade 150th Anniversary $1 C Mintmark (Carded)|14|Aluminium-Bronze',
+    'Uncirculated|$1|2013|2013 Black Caviar $1 C Mintmark (Carded)|18|Aluminium-Bronze',
+    'Uncirculated|$1|2020|2020 Tooth Fairy $1 Kit (Carded)|22|Aluminium-Bronze',
+    'Uncirculated|$1|2024|2024 Bluey Dollarbucks $1 (Carded)|20|Aluminium-Bronze',
+    'Uncirculated|50c|2016|2016 50th Anniversary Round 50c (Carded)|18|Cupro-Nickel',
+    'Uncirculated|20c|2020|2020 AC/DC 20c Collector Coin (Carded)|20|Cupro-Nickel',
+    'Proof|Set|2001|2001 Centenary of Federation 20-Coin Proof Collection ($1, 50c & 20c)|290|Proof Multi-Coin Set',
+    'Proof|Set|2022|2022 The Royal Ladies $25 Fine Silver Proof Coin Set|480|Proof Multi-Coin Set',
+    'Proof|Set|2016|2016 Fine Silver Proof Year Set – 50th Anniversary of Decimal Currency|340|Proof Multi-Coin Set',
+    'Proof|$25|2017|2017 Centenary of Trans-Australian Railway $25 Silver Proof|160|Silver .999',
+    'Proof|$25|2018|2018 Centenary of Armistice $25 Gold Proof|175|Gold .9999',
+    'Proof|$25|2019|2019 50th Anniversary of Moon Landing $25 Domed Silver Proof|220|Silver .999',
+    'Proof|$25|2020|2020 75th Anniversary of End of WWII $25 Silver Proof|170|Silver .999',
+    'Proof|$25|2022|2022 Queen Elizabeth II Platinum Jubilee $25 Silver Proof|185|Silver .999',
+    'Proof|$25|2023|2023 Coronation of King Charles III $25 Silver Proof|185|Silver .999',
+    'Proof|$20|1995|1995 50th Anniversary of End of WWII $20 Silver Proof|85|Silver .999',
+    'Proof|$20|1997|1997 Sydney 2000 Olympic Games Series 1 $20 Silver Proof|80|Silver .999',
+    'Proof|$20|1998|1998 Sydney 2000 Olympic Games Series 2 $20 Silver Proof|80|Silver .999',
+    'Proof|$20|1999|1999 Sydney 2000 Olympic Games Series 3 $20 Silver Proof|80|Silver .999',
+    'Proof|$20|2000|2000 Sydney 2000 Olympic Games Series 4 $20 Silver Proof|80|Silver .999',
+    'Proof|$20|2001|2001 Centenary of Federation $20 Silver Proof|85|Silver .999',
+    'Proof|$20|2003|2003 Queen Elizabeth II Coronation 50th Anniversary $20 Silver Proof|85|Silver .999',
+    'Proof|$20|2006|2006 XVIII Commonwealth Games Melbourne $20 Silver Proof|80|Silver .999',
+    'Proof|$20|2008|2008 Centenary of Australian Rugby League $20 Silver Proof|80|Silver .999',
+    'Proof|$10|1982|1982 Brisbane Commonwealth Games Silver Proof $10|32|Silver .925',
+    'Proof|$10|1985|1985 State Series Victoria Silver Proof $10|32|Silver .925',
+    'Proof|$10|1988|1988 Australian Bicentenary First Fleet Silver Proof $10|35|Silver .925',
+    'Proof|$10|1989|1989 Birds of Australia Kookaburra Silver Proof $10|35|Silver .925',
+    'Proof|$10|1995|1995 Endangered Species Numbat Silver Proof $10|38|Silver .925',
+    'Proof|$10|1999|1999 Millennium Past Series Silver Proof $10|40|Silver .925',
+    'Proof|$5|1988|1988 Opening of Parliament House Proof $5|35|Aluminium-Bronze',
+    'Proof|$5|1990|1990 75th Anniversary of ANZAC Proof $5|38|Aluminium-Bronze',
+    'Proof|$5|1996|1996 Sir Donald Bradman Bi-Metal Proof $5|45|Bi-Metal (Aluminium-Bronze / Cupro-Nickel)',
+    'Proof|$5|2000|2000 Phar Lap Bi-Metal Proof $5|45|Bi-Metal (Aluminium-Bronze / Cupro-Nickel)',
+    'Proof|$5|2011|2011 Remembrance Day Red Poppy Silver Proof $5|95|Silver .999',
+    'Proof|$5|2014|2014 Centenary of ANZAC Triangular Silver Proof $5|90|Silver .999',
+    'Proof|$5|2015|2015 Australian Bravery Gold-Plated Silver Proof $5|95|Silver .999 (Gold-Plated)',
+    'Proof|$5|2015|2015 Australian Lighthouses Silver Proof $5|85|Silver .999',
+    'Proof|$5|2016|2016 Lest We Forget Triangular Silver Proof $5|90|Silver .999',
+    'Proof|$5|2021|2021 Southern Sky Crux Domed Silver Proof $5|110|Silver .999',
+    'Proof|$5|2023|2023 FIFA Women\'s World Cup 0.5g Gold Proof $5|95|Gold .9999',
+    'Proof|$5|2023|2023 Mini Money Emu 0.5g Gold Proof $5|95|Gold .9999',
+    'Proof|$2|2012|2012 Remembrance Day Red Poppy C Mintmark Proof $2|165|Aluminium-Bronze',
+    'Proof|$2|2013|2013 Queen Elizabeth II Coronation Purple Stripe C Mintmark Proof $2|120|Aluminium-Bronze',
+    'Proof|$1|1984|1984 First $1 Silver Proof (Cased)|30|Silver .925',
+    'Proof|$1|1993|1993 Kangaroo at Sunset Silver Proof $1 (Cased)|55|Silver .999',
+    'Proof|50c|1966|1966 Round 50c Silver Proof (Cased)|85|Silver .800',
+    'Proof|50c|1970|1970 Captain Cook 50c Proof (Cased)|25|Cupro-Nickel'
   );
   ncltReleases.forEach((line, idx) => {
     const parts = line.split('|');
@@ -405,6 +441,7 @@ function buildStarterAuCatalogArray() {
     const yr = parts.at(2);
     const rawTitle = parts.at(3);
     const price = parts.at(4);
+    const comp = parts.at(5) || '';
     let cleanLabel = rawTitle;
     if (denom !== 'Set') {
       const escDenom = denom.replace('$', '\\$');
@@ -416,9 +453,8 @@ function buildStarterAuCatalogArray() {
       cleanLabel = yr + ' ' + denom + ' ' + stripped;
     }
     const slug = cleanLabel.toUpperCase().replace(/[^A-Z0-9]+/g, '_').slice(0, 24) + '_' + idx;
-    add({ key: 'AU_' + (sys === 'Proof' ? 'PRF' : 'UNC') + '_' + denom.replace('$', 'D').toUpperCase() + '_' + yr + '_' + slug, system: sys, denomination: denom, year: Number(yr), label: cleanLabel, shortLabel: cleanLabel, entryType: sys.toLowerCase(), isDistinctDesign: true, defaultPriceAud: Number(price) });
+    add({ key: 'AU_' + (sys === 'Proof' ? 'PRF' : 'UNC') + '_' + denom.replace('$', 'D').toUpperCase() + '_' + yr + '_' + slug, system: sys, denomination: denom, year: Number(yr), label: cleanLabel, shortLabel: cleanLabel, composition: comp, entryType: sys.toLowerCase(), isDistinctDesign: true, defaultPriceAud: Number(price) });
   });
-
 
   const sydneySports = '01 Aquatics,02 Athletics,03 Boxing,04 Canoe/Kayak,05 Hockey,06 Fencing,07 Badminton,08 Triathlon,09 Archery,10 Rowing,11 Judo,12 Handball,13 Gymnastics,14 Taekwondo,15 Basketball,16 Softball,17 Sailing,18 Volleyball,19 Modern Pentathlon,20 Football,21 Weightlifting,22 Tennis,23 Table Tennis,24 Shooting,25 Cycling,26 Equestrian,27 Baseball,28 Wrestling'.split(',');
   sydneySports.forEach((sp, idx) => {
